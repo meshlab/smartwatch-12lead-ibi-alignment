@@ -1,0 +1,33 @@
+MISMATCHED RECORDINGS (no true match exists)
+  falsely accepted: 1 of 647
+    P06_watch_03_pre_exercise (ibi_L6)
+
+GAP-TOLERANT FALLBACK ON DEGRADED COPIES
+  copies: 9630, from 321 windows
+  top alignment is the true one: 9579 (99.47%)
+  accepted by the full rule (decoy bands and 1.5 margin): 9166 (95.2%); wrong among them: 0
+  passing the 1.5 margin alone: 9335 (96.9%); wrong among them: 1
+
+GAP-TOLERANT FALLBACK, LEAVE-ONE-OUT
+  windows: 643
+  top alignment is the IBI offset: 639
+  accepted: 638; wrong among them: 0
+  correct but not accepted: 1
+  misses (prediction error in s, status):
+    P05_watch_05_post_exercise  -2.66  not_synchronised
+    P05_watch_06_post_exercise  +2.85  not_synchronised
+    P11_watch_01_post_exercise  -6.32  not_synchronised
+    P11_watch_02_post_exercise  +3.18  not_synchronised
+  prediction error in the recordings without misses: SD 0.41 s, largest 1.23 s
+
+REFERENCE LEAD
+  lead II: IBI-synchronised 643 (same windows as lead I: True); offset shift median +5.2 ms; per-recording median shift -2.4 to +18.3 ms
+  lead V5: IBI-synchronised 643 (same windows as lead I: True); offset shift median +5.5 ms; per-recording median shift -1.6 to +16.5 ms
+
+TIMING POINT
+  recordings with the larger deflection downward in lead I: 20, from 11 participants
+  windows in those recordings: 201; IBI-synchronised with R-peak timing 199, with downward timing 199
+  offset with downward timing minus offset with R-peak timing: median -3.94 ms (|median| 3.9 ms), over 199 windows
+  R-peak timing, difference from published offset on 188 reliable windows: median +0.28 ms, SD 0.70 ms
+  downward timing, difference from published offset on 188 reliable windows: median -3.53 ms, SD 1.97 ms
+

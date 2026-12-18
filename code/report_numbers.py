@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Print every number quoted in the Results section of the report, computed from the dataset.
+
+Usage
+-----
+    python report_numbers.py <dataset_dir> [output.txt]
+
+The default output is ../results/report_numbers.txt (the text is also printed).
+Takes about one minute.
+"""
+import io
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import numpy as np
+import pandas as pd
+
+import sync_pipeline as sp
+from run_alignment import CONV, align_dataset
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "report_numbers.txt")
+OVERLAY_WINDOW = "P11_watch_05_post_exercise"      # the window drawn in Figure 2
+OVERLAY_SPAN = (8.0, 14.0)                         # seconds of the window that are drawn
+
+
+def pooled_drift(table, pairs, n_boot=4000, seed=3):
+    """Pooled within-window slope of per-beat offsets (ppm).
+
+    Each window's paired beats are centred in time and in offset, and one least-squares
+    slope is fitted to all of them. The standard error comes from resampling participants.
+
+    Returns the estimate, its standard error, the number of beats, and the slope of each
+    participant.
+    """
+    T, O, G = [], [], []
+    for w, p in zip(table.watch_record, table.participant):
+        tp, op = pairs[w]
+        if tp is not None and len(tp) >= 5:
+            T.append(tp - tp.mean())
+            O.append(op - op.mean())
+            G.append(np.full(len(tp), p, dtype=object))
+    T, O, G = map(np.concatenate, (T, O, G))
+    groups = pd.unique(G)
+    sxy = np.array([(T[G == g] * O[G == g]).sum() for g in groups])
+    sxx = np.array([(T[G == g] ** 2).sum() for g in groups])
+    rng = np.random.default_rng(seed)
+    boot = [sxy[i].sum() / sxx[i].sum() for i in rng.integers(0, len(groups), (n_boot, len(groups)))]
+    return 1e6 * sxy.sum() / sxx.sum(), 1e6 * np.std(boot), len(T), pd.Series(1e6 * sxy / sxx, index=groups)
+
+
+def overlay_distances(table, details, window=OVERLAY_WINDOW, span=OVERLAY_SPAN):
+    """Median distance (ms) from each watch beat in ``span`` to the nearest 12-lead beat,
+    at the published offset and at the IBI offset."""
+    row = table.set_index("watch_record").loc[window]
+    fit = details["fits"][window]
+    tw, tr = details["beats_watch"][window], details["beats_ref"][row.reference_record]
+    sel = tw[(tw > span[0]) & (tw < span[1])]
+    out = {}
+    for name, x in (("published", tr - (row.published_offset_s + CONV)),
+                    ("ibi", (tr - fit["offset"]) / (1 + fit["slope"]))):
+        out[name] = 1e3 * float(np.median([np.abs(x - b).min() for b in sel]))
+    return len(sel), out
+
+
+def main(dataset_dir, out_txt):
+    table, details = align_dataset(dataset_dir)
+    buf = io.StringIO()
+
+    def say(text=""):
+        print(text)
+        buf.write(text + "\n")
+
+    pd.set_option("display.width", 200)
+    ibi = table.sync_status == "ibi_matching"
+    reliable = table.published_alignment_reliable
+
+    say("WINDOWS")
+    say("  total %d; synchronised by IBI matching %d; by the gap-tolerant fallback %d; not synchronised %d"
+        % (len(table), ibi.sum(), (table.sync_status == "neighbour_refined").sum(),
+           (~table.sync_status.isin(["ibi_matching", "neighbour_refined"])).sum()))
+    say("  IBI run length used: " + ", ".join("%d IBIs: %d" % (int(k), v) for k, v in
+                                               table.ibi_run_length[ibi].value_counts().sort_index(ascending=False).items()))
+    say("  published flags: reliable %d, unreliable %d (of which clock-based %d)"
+        % (reliable.sum(), (~reliable).sum(), ((~reliable) & (table.published_align_method == "clock_median_latency")).sum()))
+
+    say("\nAGREEMENT ON WINDOWS FLAGGED RELIABLE (IBI offset minus published offset)")
+    d = table.ibi_minus_published_ms[reliable & ibi]
+    say("  windows %d of %d; mean %.2f ms, median %.2f ms, SD %.2f ms, largest %.2f ms"
+        % (len(d), reliable.sum(), d.mean(), d.median(), d.std(), d.abs().max()))
+    for k in (1, 2, 4, 6):
+        say("  within %d ms: %d (%.1f%%)" % (k, (d.abs() <= k).sum(), 100 * (d.abs() <= k).mean()))
+    q = table.residual_sd_ms[ibi]
+    say("  scatter of paired beats about the fitted line: median %.2f ms (interquartile range %.2f to %.2f)"
+        % (q.median(), q.quantile(0.25), q.quantile(0.75)))
+
+    say("\nWINDOWS FLAGGED UNRELIABLE")
+    U = table[~reliable].copy()
+    U["outcome"] = np.where(U.sync_status != "ibi_matching", "no IBI solution",
+                            np.where(U.ibi_minus_published_ms.abs() <= 10, "within 10 ms", "differ"))
+    say(pd.crosstab(U.published_align_method, U.outcome, margins=True).to_string())
+    differ = U[U.outcome == "differ"].copy()
+    paired_pub, under_pub = [], []
+    for _, u in differ.iterrows():
+        fit, _ = sp.evaluate(details["beats_watch"][u.watch_record], details["beats_ref"][u.reference_record],
+                             u.published_offset_s + CONV)
+        paired_pub.append(fit["n_inl"])
+        under_pub.append(fit["n_ref"])
+    differ["difference_s"] = differ.ibi_offset_s - differ.published_offset_s
+    differ["paired_at_ibi"] = differ.beats_paired.astype(int).astype(str) + " of " + differ.beats_12lead.astype(int).astype(str)
+    differ["paired_at_published"] = ["%d of %d" % (a, b) for a, b in zip(paired_pub, under_pub)]
+    say("\n  windows where the two offsets differ by more than 10 ms (line-fit counts):")
+    cols = ["watch_record", "published_align_method", "published_offset_s", "ibi_offset_s", "difference_s",
+            "paired_at_ibi", "paired_at_published"]
+    say(differ.sort_values(["published_align_method", "watch_record"])[cols].round(3).to_string(index=False))
+    say("  more beats pair at the IBI offset in %d of %d"
+        % ((differ.beats_paired.values > np.array(paired_pub)).sum(), len(differ)))
+    for method, g in differ.groupby(differ.published_align_method.str.startswith("xcorr")):
+        say("  %s: %d windows, |difference| %.2f to %.2f s"
+            % ("signal-derived" if method else "clock-based", len(g), g.difference_s.abs().min(), g.difference_s.abs().max()))
+
+    say("\nWINDOWS WITHOUT AN IBI SOLUTION (constant-offset counts at 5 ms)")
+    F = table[~ibi].copy()
+    F["difference_s"] = F.ibi_offset_s - F.published_offset_s
+    say(F[["watch_record", "sync_status", "published_align_method", "published_offset_s", "ibi_offset_s", "difference_s",
+           "beats_12lead", "neighbour_score", "neighbour_next_best", "neighbour_best_decoy", "residual_sd_ms"]]
+        .round(3).to_string(index=False))
+
+    say("\nDRIFT WITHIN A WINDOW (IBI-synchronised windows; standard errors from resampling participants)")
+    T = table[ibi]
+    est, se, n, by_participant = pooled_drift(T, details["pairs"])
+    say("  all: %.1f +- %.1f ppm over %d paired beats; %.2f ms over 30 s" % (est, se, n, est * 30e-3))
+    lowest = by_participant.idxmin()
+    e2, s2, _, _ = pooled_drift(T[T.participant != lowest], details["pairs"])
+    say("  most negative participant %s: %.1f ppm; without that participant: %.1f +- %.1f ppm"
+        % (lowest, by_participant.min(), e2, s2))
+    for cond in ("pre_exercise", "post_exercise"):
+        e, s, _, _ = pooled_drift(T[T.condition == cond], details["pairs"])
+        say("  %s: %.1f +- %.1f ppm" % (cond, e, s))
+    say("  median across participants %.1f ppm; negative in %d of %d"
+        % (by_participant.median(), (by_participant < 0).sum(), len(by_participant)))
+
+    say("\nCLOCK GAP (position of the window's first sample minus the offset implied by the device clocks)")
+    gm = T.groupby("reference_record").clock_gap_s.median()
+    say("  by recording: median %.2f s, lowest %.2f s, highest %.2f s; above 10 s in %d of %d recordings"
+        % (gm.median(), gm.min(), gm.max(), (gm.abs() > 10).sum(), len(gm)))
+    S = T.sort_values(["reference_record", "clock_offset_s"]).copy()
+    S["step"] = S.groupby("reference_record").clock_gap_s.diff()
+    say("  changes between consecutive windows: SD %.2f s once changes above 1 s are set aside" % S.step[S.step.abs() <= 1].std())
+    for _, r in S[S.step.abs() > 2].iterrows():
+        say("  step of %+.2f s arriving at %s" % (r.step, r.watch_record))
+
+    say("\nFIGURE 2 (%s, %g to %g s of the window)" % (OVERLAY_WINDOW, *OVERLAY_SPAN))
+    n_beats, dist = overlay_distances(table, details)
+    say("  %d watch beats; median distance to the nearest 12-lead beat: %.1f ms at the published offset, %.1f ms at the IBI offset"
+        % (n_beats, dist["published"], dist["ibi"]))
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_txt)), exist_ok=True)
+    with open(out_txt, "w", encoding="utf-8") as f:
+        f.write(buf.getvalue())
+    print("\nwritten:", os.path.abspath(out_txt))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else DEFAULT_OUTPUT)

@@ -1,0 +1,63 @@
+WINDOWS
+  total 647; synchronised by IBI matching 643; by the gap-tolerant fallback 4; not synchronised 0
+  IBI run length used: 20 IBIs: 596, 10 IBIs: 40, 6 IBIs: 7
+  published flags: reliable 601, unreliable 46 (of which clock-based 13)
+
+AGREEMENT ON WINDOWS FLAGGED RELIABLE (IBI offset minus published offset)
+  windows 601 of 601; mean 0.03 ms, median 0.06 ms, SD 0.78 ms, largest 5.73 ms
+  within 1 ms: 515 (85.7%)
+  within 2 ms: 592 (98.5%)
+  within 4 ms: 600 (99.8%)
+  within 6 ms: 601 (100.0%)
+  scatter of paired beats about the fitted line: median 0.54 ms (interquartile range 0.38 to 0.79)
+
+WINDOWS FLAGGED UNRELIABLE
+outcome                 differ  no IBI solution  within 10 ms  All
+published_align_method                                            
+clock_median_latency         9                3             1   13
+xcorr                        3                0             0    3
+xcorr_rpeak_refined          2                1            27   30
+All                         14                4            28   46
+
+  windows where the two offsets differ by more than 10 ms (line-fit counts):
+              watch_record published_align_method  published_offset_s  ibi_offset_s  difference_s paired_at_ibi paired_at_published
+ P01_watch_01_pre_exercise   clock_median_latency              38.099        37.785        -0.314      22 of 32             0 of 32
+P05_watch_05_post_exercise   clock_median_latency             233.479       237.661         4.182      24 of 28             0 of 30
+ P12_watch_01_pre_exercise   clock_median_latency              33.300        33.357         0.057      22 of 27             0 of 27
+P17_watch_02_post_exercise   clock_median_latency              86.817        86.632        -0.185      50 of 54             0 of 54
+P18_watch_04_post_exercise   clock_median_latency             177.178       177.711         0.533      30 of 33             0 of 32
+P26_watch_02_post_exercise   clock_median_latency              84.849        84.997         0.148      49 of 53             0 of 54
+P26_watch_03_post_exercise   clock_median_latency             134.849       135.396         0.547      45 of 48             7 of 48
+P26_watch_09_post_exercise   clock_median_latency             441.849       442.424         0.575      24 of 39             0 of 39
+P32_watch_04_post_exercise   clock_median_latency             191.656       191.913         0.257      44 of 51             0 of 52
+P11_watch_05_post_exercise                  xcorr             239.366       241.961         2.595      47 of 49             0 of 49
+ P14_watch_08_pre_exercise                  xcorr             392.900       387.569        -5.331      31 of 38             6 of 38
+P17_watch_03_post_exercise                  xcorr             133.642       137.809         4.167      44 of 50             9 of 50
+P13_watch_07_post_exercise    xcorr_rpeak_refined             339.494       338.925        -0.569      46 of 52            32 of 52
+ P17_watch_03_pre_exercise    xcorr_rpeak_refined             146.351       145.464        -0.887      30 of 32             6 of 32
+  more beats pair at the IBI offset in 14 of 14
+  clock-based: 9 windows, |difference| 0.06 to 4.18 s
+  signal-derived: 5 windows, |difference| 0.57 to 5.33 s
+
+WINDOWS WITHOUT AN IBI SOLUTION (constant-offset counts at 5 ms)
+              watch_record       sync_status published_align_method  published_offset_s  ibi_offset_s  difference_s  beats_12lead  neighbour_score  neighbour_next_best  neighbour_best_decoy  residual_sd_ms
+P01_watch_01_post_exercise neighbour_refined   clock_median_latency              34.432        34.655         0.223            44             12.0                  4.0                   5.0           2.236
+P05_watch_03_post_exercise neighbour_refined   clock_median_latency             134.479       138.936         4.457            34             17.0                  4.0                   6.0           2.457
+P13_watch_01_post_exercise neighbour_refined    xcorr_rpeak_refined              35.940        35.464        -0.476            62             26.0                 14.0                   6.0           2.051
+P17_watch_04_post_exercise neighbour_refined   clock_median_latency             187.817       187.442        -0.375            48             20.0                 10.0                   8.0           2.590
+
+DRIFT WITHIN A WINDOW (IBI-synchronised windows; standard errors from resampling participants)
+  all: -7.2 +- 2.1 ppm over 25307 paired beats; -0.22 ms over 30 s
+  most negative participant P26: -56.8 ppm; without that participant: -5.7 +- 1.5 ppm
+  pre_exercise: -4.9 +- 1.6 ppm
+  post_exercise: -9.3 +- 3.2 ppm
+  median across participants -4.6 ppm; negative in 25 of 32
+
+CLOCK GAP (position of the window's first sample minus the offset implied by the device clocks)
+  by recording: median 2.11 s, lowest -3.42 s, highest 75.03 s; above 10 s in 12 of 64 recordings
+  changes between consecutive windows: SD 0.42 s once changes above 1 s are set aside
+  step of -4.89 s arriving at P05_watch_06_post_exercise
+  step of -6.32 s arriving at P11_watch_02_post_exercise
+
+FIGURE 2 (P11_watch_05_post_exercise, 8 to 14 s of the window)
+  10 watch beats; median distance to the nearest 12-lead beat: 236.2 ms at the published offset, 0.7 ms at the IBI offset

@@ -1,0 +1,7 @@
+SIMULATED DATA WITH KNOWN OFFSETS (true drift 60 ppm)
+  windows: 640 (592 clean, 48 deliberately noisy)
+  synchronised by IBI matching: 602 (clean 592 of 592, noisy 10 of 48)
+  wrong offsets among them (more than 20 ms from the common offset error): 0
+  common offset error -9.4 ms (the lag of the simulated export filter); SD about it 0.27 ms
+  recovered drift: 59.4 +- 0.4 ppm
+  methods: {'ibi_L20': 583, 'unsolved': 38, 'ibi_L10': 15, 'ibi_L6': 3, 'ibi_L10_clockband': 1}

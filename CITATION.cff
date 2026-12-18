@@ -1,0 +1,96 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below, together with the dataset and the method paper listed under references."
+title: "Independent validation of the smartwatch and 12-lead ECG alignment by inter-beat-interval matching"
+type: software
+authors:
+  - family-names: Goodwin
+    given-names: "Andrew J."
+    affiliation: "School of Biomedical Engineering, University of Sydney, Sydney, New South Wales, Australia; Department of Critical Care Medicine, The Hospital for Sick Children, Toronto, Ontario, Canada"
+date-released: 2026-12-19
+license: MIT
+keywords:
+  - electrocardiogram
+  - smartwatch
+  - synchronisation
+  - inter-beat interval
+  - PhysioNet
+references:
+  - type: dataset
+    title: "Simultaneous smartwatch and 12-lead electrocardiograms from healthy adults at rest before and after exercise"
+    version: "1.0.0"
+    year: 2026
+    publisher:
+      name: PhysioNet
+    doi: 10.13026/b402-y671
+    authors:
+      - family-names: Puszkarski
+        given-names: Bartosz
+      - family-names: Ghafour
+        given-names: Izabela
+      - family-names: Petelczyc
+        given-names: Monika
+      - family-names: Hryniów
+        given-names: Krzysztof
+      - family-names: Buchner
+        given-names: Teodor
+      - family-names: Iwanowski
+        given-names: Marcin
+  - type: article
+    title: "PhysioNet as a global platform for biomedical research"
+    journal: "Nature Health"
+    year: 2026
+    volume: 1
+    issue: 8
+    start: 792
+    end: 795
+    doi: 10.1038/s44360-026-00096-z
+    authors:
+      - family-names: Pollard
+        given-names: Tom
+      - family-names: Moody
+        given-names: "Benjamin E."
+      - family-names: Lehman
+        given-names: "Li-wei H."
+      - family-names: Gow
+        given-names: "Brian J."
+      - family-names: Fernandes
+        given-names: Chrystinne
+      - family-names: Xie
+        given-names: Chen
+      - family-names: Johnson
+        given-names: Alistair
+      - family-names: Mark
+        given-names: "Roger G."
+      - family-names: Heldt
+        given-names: Thomas
+  - type: article
+    title: "The truth Hertz—synchronization of electroencephalogram signals with physiological waveforms recorded in an intensive care unit"
+    journal: "Physiological Measurement"
+    year: 2023
+    volume: 44
+    issue: 8
+    start: "085002"
+    doi: 10.1088/1361-6579/ace49e
+    authors:
+      - family-names: Goodwin
+        given-names: "Andrew J."
+      - family-names: Dixon
+        given-names: William
+      - family-names: Mazwi
+        given-names: Mjaye
+      - family-names: Hahn
+        given-names: "Cecil D."
+      - family-names: Meir
+        given-names: Tomer
+      - family-names: Goodfellow
+        given-names: "Sebastian D."
+      - family-names: Kazazian
+        given-names: Vanna
+      - family-names: Greer
+        given-names: "Robert W."
+      - family-names: McEwan
+        given-names: Alistair
+      - family-names: Laussen
+        given-names: "Peter C."
+      - family-names: Eytan
+        given-names: Danny

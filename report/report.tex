@@ -1,0 +1,371 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hyphens]{url}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=0.2em,topsep=0.4em}
+\emergencystretch=3em
+\newcommand{\rec}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\nolinkurl{#1}}
+
+\title{Independent validation of the smartwatch and\\ 12-lead ECG alignment by inter-beat-interval matching}
+\author{Andrew J. Goodwin$^{1,2}$\\[0.8em]
+  {\small $^{1}$School of Biomedical Engineering, University of Sydney, Sydney, New South Wales, Australia}\\
+  {\small $^{2}$Department of Critical Care Medicine, The Hospital for Sick Children, Toronto, Ontario, Canada}}
+\date{19 December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+
+The PhysioNet dataset \emph{Simultaneous smartwatch and 12-lead electrocardiograms from healthy
+adults at rest before and after exercise}, v1.0.0 \citep{puszkarski_dataset_2026,pollard_physionet_2026},
+pairs 647 thirty-second Garmin Venu~3 recordings with 64 continuous 12-lead recordings from 32
+participants. The two device clocks were not synchronised, so the dataset supplies
+\file{alignment.csv}, which gives the position of each watch window within its 12-lead recording.
+
+The published alignment is derived from the signals. Each window is located by cross-correlation
+with lead~I and then refined on R-peaks. The table flags 601 windows as reliable and 46 as
+unreliable, and 13 of the 46 fall back to an estimate based on the device clocks.
+
+This report checks that alignment with an independent method: matching sequences of inter-beat
+intervals (IBIs), described by \citet{goodwin_truth_2023} for aligning bedside monitor and EEG
+recordings. The method uses only the timing of heartbeats, not the shape of the waveform, so its
+errors should be largely independent of those of cross-correlation. It has two aims.
+\begin{itemize}
+  \item To test whether an independent method reproduces the published offsets.
+  \item To test whether IBI matching can synchronise windows that the published alignment flags as
+        unreliable.
+\end{itemize}
+
+\section{Methods}
+
+\paragraph{Data.} The analysis used all 647 watch windows (lead~I, 128~Hz, 30~s) and lead~I of all
+64 12-lead recordings (500~Hz, 504 to 598~s) from v1.0.0. All 1,431 downloaded files matched the
+published SHA-256 checksums. Clock start times came from \file{records.csv}, and published offsets
+and reliability flags from \file{alignment.csv}.
+
+\paragraph{Beat timing.} Both signals were filtered at 0.5 to 40~Hz (zero phase) with a 50~Hz
+notch, the band used for the published alignment. R-peaks were detected with the NeuroKit2 default
+method \citep{makowski_neurokit2_2021}, each signal at its own sampling rate. Each peak was then
+refined by fitting a parabola through the largest sample within 40~ms and its two neighbours. The
+watch signal was not resampled.
+
+\paragraph{Choice of lead.} Lead~I of the 12-lead recording was used because the watch records
+lead~I, as in the published alignment. As a robustness check, the 12-lead beats were also taken
+from leads~II and V5. Both synchronised the same 643 windows by IBI matching. The offsets shifted
+by a constant for each recording, between $-2$ and $+18$~ms, because the R-peak falls at a
+different time in each lead.
+
+\paragraph{IBI matching.} Each window was located in four steps.
+\begin{enumerate}
+  \item Every run of 20 consecutive IBIs in the window is compared, by Euclidean distance, with
+        every run of 20 in the whole 12-lead recording. The best match gives one offset estimate.
+        No clock information is used.
+  \item At least three runs from the window must give offsets within 10~ms of each other.
+  \item Watch beats are paired with 12-lead beats at that offset, and a robust line (RANSAC
+        \citep{fischler_ransac_1981}, 10~ms inlier band) is fitted to the per-beat offsets. The
+        slope is the relative drift, and the line's value at the end of the window is the window's
+        offset.
+  \item If runs of 20 fail, runs of 10 and then 6 are tried, because one false or missed beat
+        spoils every run that spans it.
+\end{enumerate}
+
+\paragraph{Acceptance.} A window counts as synchronised only if all of these hold.
+\begin{itemize}
+  \item At least 60\% of the 12-lead beats under the window pair with a watch beat within 10~ms of
+        the fitted line.
+  \item The fitted slope is under 2,000~ppm.
+  \item No offset shifted by one or two beats fits more tightly.
+  \item The offset is within 10~s of the recording's median clock gap, where the clock gap is the
+        fitted offset minus the offset implied by the two device clocks.
+\end{itemize}
+
+\paragraph{Counting paired beats.} A watch beat and a 12-lead beat are paired when they coincide,
+within a set tolerance, once the window is placed at a given offset. Two versions of the count are
+used.
+\begin{itemize}
+  \item \textbf{Line-fit count.} Each watch beat is matched to its nearest 12-lead beat, a line is
+        fitted to the per-beat offsets, and beats within 10~ms of the line are counted. It is given
+        out of the number of 12-lead beats under the window. IBI matching, the acceptance rule and
+        the tables of differing offsets use this count.
+  \item \textbf{Constant-offset count.} The offset is held fixed across the window, and watch beats
+        that land within 5~ms of a 12-lead beat are counted. The search around a neighbour
+        prediction, its decoy bands and its next-best alignments use this count.
+\end{itemize}
+The two counts usually agree to within one beat. Watch beats are whatever the detector reports, so
+in a poor signal some are false and some true beats are missing.
+
+\paragraph{Windows without an IBI solution.} IBI matching needs a run of consecutive clean beats,
+so a window with many missed or false detections can fail even when enough true beats remain. Such
+windows are handled by gap-tolerant beat matching. The clock gap is nearly constant within a
+recording, so the window's position is first predicted from the nearest synchronised windows before
+and after it. Within 1.5~s either side of the prediction, the offset is chosen at which most watch
+beats fall within 5~ms of a 12-lead beat. Every watch beat is compared with every 12-lead beat, so
+a missed or false beat in either signal lowers the count but does not break the match. The offset
+is accepted only if it pairs more beats than the same search does in every decoy band elsewhere in
+the recording, and at least 1.5 times as many as any other alignment inside the search band. The
+tolerance is 5~ms because paired beats in these windows scatter by 2 to 3~ms, and a wider
+tolerance lets an alignment one beat away pair nearly as many beats when the heart rate is steady.
+
+\paragraph{Conventions.} Each sample is stamped at the end of its sampling interval, and each
+window's offset is taken at the end of the window. Published offsets were converted to the same
+convention before comparison, which leaves the differences between the two methods unchanged.
+Offsets listed in this report use the dataset's own definition, the time from the first sample of
+the 12-lead recording to the first sample of the window.
+
+\paragraph{Controls.} Three controls tested the acceptance rules. On 640 simulated windows with
+known offsets, 48 of them deliberately noisy, the method accepted 602 and none was wrong. When
+every real window was matched against a different participant's recording, where no true match
+exists, 1 of 647 was falsely accepted. The gap-tolerant rule was tested on 9,630 degraded copies of
+the 321 after-exercise windows synchronised by IBI matching. Each copy kept 25 to 55\% of the true
+beats, and false detections were added until they made up 10 to 55\% of the total. The rule
+accepted 9,166 copies (95\%), and none of the accepted offsets was wrong.
+
+\section{Results}
+
+\subsection{The published alignment is confirmed}
+
+IBI matching synchronised all 601 windows flagged reliable, and every one of its offsets lies
+within 6~ms of the published value (Table~\ref{tab:agreement}, Figure~\ref{fig:summary}a). The mean
+difference is 0.03~ms with an SD of 0.78~ms.
+
+\begin{table}[ht]
+  \centering
+  \caption{Agreement between the IBI offset and the published offset for the 601 windows flagged
+           reliable.}
+  \label{tab:agreement}
+  \begin{tabular}{lrr}
+    \toprule
+    Absolute difference from published offset & Windows & Share of 601 \\
+    \midrule
+    1~ms or less & 515 & 85.7\% \\
+    2~ms or less & 592 & 98.5\% \\
+    4~ms or less & 600 & 99.8\% \\
+    6~ms or less & 601 & 100\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Two further results support the published approach.
+\begin{itemize}
+  \item \textbf{Drift is negligible within a window.} The relative drift between the devices is
+        $-7.2 \pm 2.1$~ppm, about 0.22~ms over 30~s (Figure~\ref{fig:summary}b). A single offset
+        per window, as published, is adequate.
+  \item \textbf{The device clocks alone are not enough.} The gap between the two clocks ranged
+        from $-3.4$ to 75~s by recording (Figure~\ref{fig:summary}c), and stepped by 4.9~s and
+        6.3~s partway through two recordings (P05 and P11, after exercise).
+\end{itemize}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{fig1_summary.png}
+  \caption{(a) IBI offset minus published offset for the 601 windows flagged reliable. (b) Mean
+           change in per-beat offset through the window over the 643 windows synchronised by IBI
+           matching; bars are 95\% intervals that treat beats as independent, so they are somewhat
+           too narrow; the dashed line is the pooled slope. (c) Fitted offset minus the offset
+           implied by the device clocks for each of those windows, before and after exercise.}
+  \label{fig:summary}
+\end{figure}
+
+\subsection{IBI matching synchronises more windows}
+
+IBI matching synchronised 643 of the 647 windows, 42 more than the 601 flagged reliable.
+Gap-tolerant beat matching around a neighbour prediction synchronised the remaining four
+(Table~\ref{tab:status}).
+
+\begin{table}[ht]
+  \centering
+  \caption{Status of the 647 windows in the published alignment and in this analysis.}
+  \label{tab:status}
+  \begin{tabular}{lrr}
+    \toprule
+    Status of the window & Published alignment & This analysis \\
+    \midrule
+    Synchronised (flagged reliable, or accepted here) & 601 & 647 \\
+    Signal-derived offset that is not confirmed & 33 & 0 \\
+    Clock-based estimate only & 13 & 0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Of the 46 windows flagged unreliable, IBI matching synchronised 42.
+\begin{itemize}
+  \item \textbf{28 confirm the published offset} within 10~ms. For these the flag was conservative.
+  \item \textbf{Five replace a signal-derived offset} that sits 0.57 to 5.3~s from the IBI offset.
+  \item \textbf{Nine replace a clock-based estimate} that sits 0.06 to 4.2~s from the IBI offset.
+\end{itemize}
+In all 14 windows where the two alignments differ, more beats pair within 10~ms at the IBI offset
+than at the published one.
+
+\subsection{Signal-derived offsets that differ}
+
+Table~\ref{tab:signal} lists the five signal-derived offsets that differ from the IBI offset, and
+Figure~\ref{fig:overlay} shows the first of them. The first three windows have
+\file{align_method} \file{xcorr} in the published table and the last two
+\file{xcorr_rpeak_refined}. \rec{P13_watch_07_post_exercise} differs by one beat interval.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{Signal-derived published offsets that differ from the IBI offset. Paired counts are
+           line-fit counts, out of the 12-lead beats under the window.}
+  \label{tab:signal}
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Window & Published & IBI & Difference & Paired at & Paired at \\
+           & offset (s) & offset (s) & (s) & IBI offset & published offset \\
+    \midrule
+    \rec{P11_watch_05_post_exercise} & 239.366 & 241.961 & $+2.595$ & 47 of 49 & 0 of 49 \\
+    \rec{P14_watch_08_pre_exercise}  & 392.900 & 387.569 & $-5.331$ & 31 of 38 & 6 of 38 \\
+    \rec{P17_watch_03_post_exercise} & 133.642 & 137.809 & $+4.167$ & 44 of 50 & 9 of 50 \\
+    \rec{P13_watch_07_post_exercise} & 339.494 & 338.925 & $-0.569$ & 46 of 52 & 32 of 52 \\
+    \rec{P17_watch_03_pre_exercise}  & 146.351 & 145.464 & $-0.887$ & 30 of 32 & 6 of 32 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{fig2_overlay.png}
+  \caption{Watch signal and 12-lead lead~I overlaid for \rec{P11_watch_05_post_exercise}, 8 to
+           14~s into the window. Top: at the published offset, the watch beats sit a median 236~ms
+           from the nearest 12-lead beat. Bottom: at the IBI offset, 2.595~s later, they sit a
+           median 0.7~ms away. Both signals are filtered at 0.5 to 40~Hz and scaled to share one
+           axis.}
+  \label{fig:overlay}
+\end{figure}
+
+\subsection{Clock-based estimates replaced by a signal-derived offset}
+
+Table~\ref{tab:clock} lists the nine windows where the published alignment fell back to a
+clock-based estimate and IBI matching found an offset more than 10~ms away. The 4.2~s difference
+in \rec{P05_watch_05_post_exercise} is consistent with the clock step in that recording. A median
+clock gap taken across the step no longer describes windows before it.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{Clock-based published estimates replaced by an IBI offset.}
+  \label{tab:clock}
+  \begin{tabular}{lrrr}
+    \toprule
+    Window & Published offset (s) & IBI offset (s) & Difference (s) \\
+    \midrule
+    \rec{P01_watch_01_pre_exercise}  & 38.099  & 37.785  & $-0.314$ \\
+    \rec{P05_watch_05_post_exercise} & 233.479 & 237.661 & $+4.182$ \\
+    \rec{P12_watch_01_pre_exercise}  & 33.300  & 33.357  & $+0.057$ \\
+    \rec{P17_watch_02_post_exercise} & 86.817  & 86.632  & $-0.185$ \\
+    \rec{P18_watch_04_post_exercise} & 177.178 & 177.711 & $+0.533$ \\
+    \rec{P26_watch_02_post_exercise} & 84.849  & 84.997  & $+0.148$ \\
+    \rec{P26_watch_03_post_exercise} & 134.849 & 135.396 & $+0.547$ \\
+    \rec{P26_watch_09_post_exercise} & 441.849 & 442.424 & $+0.575$ \\
+    \rec{P32_watch_04_post_exercise} & 191.656 & 191.913 & $+0.257$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Windows without an IBI solution}
+
+Four windows, all recorded after exercise and labelled poor signal by the watch, had no IBI
+solution. Gap-tolerant beat matching around a neighbour prediction synchronised all four
+(Table~\ref{tab:fallback}).
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{Windows located by gap-tolerant beat matching. ``12-lead beats'' is the number under
+           the window. Paired counts are constant-offset counts at the 5~ms tolerance, for the
+           best alignment, the next-best alignment in the search band and the best decoy band.}
+  \label{tab:fallback}
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    Window & Published & Refined & 12-lead & Paired: best & Next-best & Best \\
+           & offset (s) & offset (s) & beats & alignment & alignment & decoy \\
+    \midrule
+    \rec{P01_watch_01_post_exercise} & 34.432  & 34.655  & 44 & 12 & 4  & 5 \\
+    \rec{P05_watch_03_post_exercise} & 134.479 & 138.936 & 34 & 17 & 4  & 6 \\
+    \rec{P13_watch_01_post_exercise} & 35.940  & 35.464  & 62 & 26 & 14 & 6 \\
+    \rec{P17_watch_04_post_exercise} & 187.817 & 187.442 & 48 & 20 & 10 & 8 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+In the last two windows the next-best alignment is one beat away and pairs about half as many
+beats. For \rec{P13_watch_01_post_exercise} that alternative is the published offset, which has
+\file{align_method} \file{xcorr_rpeak_refined}. This window is therefore a sixth signal-derived
+offset that differs, by $-0.476$~s. Lead~I has a mainly downward QRS in both of these recordings.
+Timing the downward deflection instead of the R-peak paired more beats (27 and 26) and chose the
+same alignment to within 4~ms.
+
+The procedure was checked by leaving out each of the 643 IBI-synchronised windows in turn and
+recovering it from its neighbours. The top alignment was the IBI offset in 639 cases. The rule
+accepted 638 of them, and none of its acceptances was wrong. The four failures were in the two
+recordings with clock steps, where the prediction was more than 1.5~s out, and the decoy test
+rejected all four.
+
+\section{Conclusion}
+
+The published alignment holds up under an independent method. IBI matching reproduced all 601
+offsets flagged reliable to within 6~ms, with no systematic difference, and contradicted none of
+them.
+
+IBI matching could also extend the alignment. Three changes are suggested for a future version of
+\file{alignment.csv}.
+\begin{enumerate}
+  \item \textbf{Add IBI matching as a second pass for windows flagged unreliable.} It raises the
+        number of synchronised windows from 601 to 643, and to all 647 with the gap-tolerant
+        fallback.
+  \item \textbf{Review the six signal-derived offsets that differ.} Five are listed in
+        Table~\ref{tab:signal} and the sixth is \rec{P13_watch_01_post_exercise}. Each sits one or
+        more beat intervals from the offset found here. Figure~\ref{fig:overlay} shows one of them.
+  \item \textbf{Take the clock gap from neighbouring windows when a clock-based fallback is
+        needed.} A median over the whole recording is misled by a clock step, as in P05 after
+        exercise.
+\end{enumerate}
+
+The analysis has these limits.
+\begin{itemize}
+  \item IBI matching depends on beat detection. Four poor-signal windows needed the gap-tolerant
+        fallback, which rests on a neighbour prediction and on 12 to 26 paired beats per window.
+        Its acceptance rule was tested on simulated degradation, and real artefacts may be more
+        structured.
+  \item Both methods time the R-peak, so the close agreement reflects a shared timing point. Timing
+        the downward QRS deflection instead moved offsets by a median of 3.9~ms in the 20
+        recordings where that deflection is the larger one.
+  \item In the mismatched-recording control, 1 of 647 windows was falsely accepted.
+  \item All timing is relative. Nothing here says which device clock is correct.
+\end{itemize}
+
+\section*{Code and data availability}
+
+The code, the per-window results and this report are in the repository
+\file{smartwatch-12lead-ibi-alignment}.
+\begin{itemize}
+  \item \file{code/run_alignment.py} writes the per-window table,
+        \file{results/ibi_vs_published_alignment.csv}, from the dataset in about one minute.
+  \item \file{code/report_numbers.py} prints the numbers quoted in the Results.
+  \item \file{code/checks.py} and \file{code/control_synthetic.py} run the controls and checks.
+  \item \file{code/make_figures.py} draws the figures.
+\end{itemize}
+The dataset is not redistributed. It is available from PhysioNet under a Creative Commons
+Attribution 4.0 licence \citep{puszkarski_dataset_2026}.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
