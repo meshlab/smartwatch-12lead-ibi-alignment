@@ -47,6 +47,8 @@ The dataset is not included. Download v1.0.0 from
 dataset folder is the one that holds `records.csv`, `alignment.csv` and `P01` to `P32`.
 
 ```
+git clone https://github.com/meshlab/smartwatch-12lead-ibi-alignment.git
+cd smartwatch-12lead-ibi-alignment
 pip install -r requirements.txt
 
 python code/run_alignment.py     /path/to/dataset    # results table, about 1 minute

@@ -7,6 +7,8 @@ authors:
     given-names: "Andrew J."
     affiliation: "School of Biomedical Engineering, University of Sydney, Sydney, New South Wales, Australia; Department of Critical Care Medicine, The Hospital for Sick Children, Toronto, Ontario, Canada"
 date-released: 2026-12-19
+repository-code: "https://github.com/meshlab/smartwatch-12lead-ibi-alignment"
+url: "https://github.com/meshlab/smartwatch-12lead-ibi-alignment"
 license: MIT
 keywords:
   - electrocardiogram
