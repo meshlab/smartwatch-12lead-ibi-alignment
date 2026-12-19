@@ -17,12 +17,29 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 ## Findings
 
 - **The published alignment is confirmed.** IBI matching synchronised all 601 windows flagged
-  reliable, each within 6 ms of the published offset (mean difference 0.03 ms, SD 0.78 ms).
+  reliable, each within 6.1 ms of the published offset (mean difference 0.02 ms, SD 0.75 ms).
 - **IBI matching synchronises more windows.** It synchronised 643 of the 647 windows, 42 more
   than the 601 flagged reliable. A gap-tolerant fallback located the other four.
 - **Six signal-derived published offsets differ** from the offset found here by one or more beat
   intervals (0.48 to 5.3 s). All six are flagged unreliable in the published table.
-- **Drift within a window is negligible:** -7.2 ± 2.1 ppm, about 0.22 ms over 30 s.
+- **Drift within a window is negligible:** -6.0 ± 1.9 ppm, about 0.18 ms over 30 s, once the
+  steps below are corrected (-9.1 ± 2.1 ppm before). The window-by-window rates have one mode,
+  with a median of -5.1 ppm.
+- **Twelve windows show a step of 2 to 10 ms in the offset partway through the window.** Eleven
+  of the steps are consistent with a few samples lost from the 12-lead recording or a few extra
+  samples in the watch stream. Such steps were found about once per 20 minutes of signal in
+  which the test could place one. All twelve windows are flagged reliable in the published
+  table, and none of the 42 windows flagged unreliable that could be tested has a step.
+- **A second stage gives those eleven windows two offsets,** one for each side of the step. The
+  scatter of paired beats then falls from a median of 1.04 ms to 0.39 ms, in line with windows
+  without a step. The results table and the report use these offsets.
+- **Watch beats in the first second of a window are timed less well,** by a factor of up to
+  about 7 in SD at 0.3 to 0.4 s. Beats are weighted by their time in the window in every fit.
+- **The 12-lead signal is interrupted in two recordings.** P05 after exercise lost 4.9 s at
+  264.5 s. P18 after exercise is flat from 194.3 to 196.7 s but lost no time.
+- **Between windows, only the 1 s clock stamps tie the two devices together.** They give a rate
+  of +192 ± 91 ppm for the 12-lead timeline against the watch's clock, and cannot show a step
+  of a few milliseconds between windows.
 - **The device clocks alone are not enough.** The gap between the two clocks ranged from -3.4 to
   75 s by recording, and stepped by several seconds partway through two recordings.
 
@@ -35,10 +52,10 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 | `code/report_numbers.py` | Prints every number quoted in the report's Results |
 | `code/checks.py` | Controls and robustness checks on the real data |
 | `code/control_synthetic.py` | Control on simulated data with known offsets (needs no dataset) |
-| `code/make_figures.py` | Draws the two figures of the report |
+| `code/make_figures.py` | Draws the four figures of the report |
 | `results/ibi_vs_published_alignment.csv` | One row per watch window (647 rows) |
 | `results/*.txt` | Output of `report_numbers.py`, `checks.py` and `control_synthetic.py` |
-| `report/` | The report: LaTeX source (`report.tex`), BibTeX references (`references.bib`), PDF and the two figures (`figures/`) |
+| `report/` | The report: LaTeX source (`report.tex`), BibTeX references (`references.bib`), PDF and the four figures (`figures/`) |
 
 ## Running it
 
@@ -54,7 +71,7 @@ pip install -r requirements.txt
 python code/run_alignment.py     /path/to/dataset    # results table, about 1 minute
 python code/report_numbers.py    /path/to/dataset    # numbers in the report, about 1 minute
 python code/make_figures.py      /path/to/dataset    # figures, about 1 minute
-python code/checks.py            /path/to/dataset    # controls and checks, about 8 minutes
+python code/checks.py            /path/to/dataset    # controls and checks, about 9 minutes
 python code/control_synthetic.py                     # simulated-data control, about 2 minutes
 ```
 
@@ -86,8 +103,26 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
    neighbours and refined by gap-tolerant beat matching: within 1.5 s either side of the
    prediction, the offset is chosen at which most watch beats fall within 5 ms of a 12-lead
    beat. This needs no run of consecutive clean beats, so missed and false detections do not
-   break it. The result is accepted if it pairs more beats than every decoy band elsewhere in
-   the recording and at least 1.5 times as many as the next-best alignment in the band.
+   break it. The result is accepted if it passes two tests. A band here is a range of
+   candidate offsets 3 s wide, and the search band is the one centred on the prediction. A
+   decoy band is a band placed elsewhere in the recording, where the window cannot be: decoy
+   bands are centred every 3.7 s out to 400 s either side of the prediction, leaving out those
+   within 8 s of it. In the decoy test the same search is run in every decoy band. What pairs
+   there pairs by chance, so the result must pair more beats than the best decoy band. It must
+   also pair at least 1.5 times as many beats as the next-best alignment in the search band.
+6. Weighting. Watch beats near the start of a window are timed less well, so each watch beat
+   has a weight that depends on its time t in the window (s),
+   1 / (1 + 650 exp(-t / 0.13) + 2.7 exp(-t / 4.2)). The weight is used in the distance between
+   IBI runs, in the line fit, in the step test and in the pooled drift. The constants were
+   fitted to this dataset (`window_start` check in `code/checks.py`). The method library takes
+   the weight as an argument and uses equal weights without it.
+7. Second stage. Every IBI-synchronised window is tested for a step in the offset partway
+   through it: its per-beat offsets are fitted with a line and with a line that has one
+   step, and the step model must beat the line by more than it does in 99.9% of simulated
+   step-free windows. A window with a step in the sample timeline gets two offsets:
+   `ibi_offset_s` is the offset of the part after the step, which holds at the window close,
+   and `ibi_offset_before_step_s` is the offset of the part before it. The single offset of
+   the first stage is kept as `first_stage_offset_s`.
 
 ## Columns of `ibi_vs_published_alignment.csv`
 
@@ -98,22 +133,27 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 | `published_alignment_reliable` | `alignment_reliable` from `alignment.csv` |
 | `published_align_method` | `align_method` from `alignment.csv` |
 | `sync_status` | `ibi_matching`: accepted by IBI matching. `neighbour_refined`: no IBI solution, located by the gap-tolerant fallback. `within_one_beat`: located by the fallback, but an alignment one beat away pairs nearly as many beats. `not_synchronised`: none of these. The last two do not occur in this table |
-| `ibi_offset_s` | Offset from this analysis, with the same definition as `offset_s`: seconds from the first sample of the 12-lead record to the first sample of the window. Taken from the fitted line at the end of the window |
+| `ibi_offset_s` | Offset from this analysis, with the same definition as `offset_s`: seconds from the first sample of the 12-lead record to the first sample of the window. Taken from the fitted line at the end of the window. In a window with a `timeline` step it is the offset of the part after the step |
 | `ibi_offset_end_of_sample_s` | The same alignment with each sample stamped at the end of its sampling interval. Equals `ibi_offset_s` plus 1/500 s minus 1/128 s |
 | `ibi_minus_published_ms` | `ibi_offset_s` minus `published_offset_s`, in milliseconds |
-| `drift_ppm`, `drift_se_ppm` | Slope of the fitted line and its standard error: change in offset per unit of watch time, in parts per million |
+| `drift_ppm`, `drift_se_ppm` | Slope of the fitted line and its standard error: change in offset per unit of watch time, in parts per million. In a window with a `timeline` step, the slope on either side of the step |
 | `ibi_run_length` | Length of the IBI runs that gave the solution: 20, 10 or 6 |
 | `runs_agreeing` | Number of IBI runs that agreed on the offset within 10 ms |
 | `beats_watch` | Beats detected in the watch window |
 | `beats_12lead` | 12-lead beats under the window at the fitted offset |
 | `beats_paired` | 12-lead beats with a watch beat within 10 ms of the fitted line |
-| `residual_sd_ms` | SD of paired beats about the fitted line |
+| `residual_sd_ms` | SD of paired beats about the fitted line, or about the step fit in a window with a `timeline` step. Beats are weighted, so this is the SD of a beat in the settled part of the window |
 | `slip_ratio` | Residual SD at the best one- or two-beat shift divided by the residual SD at the chosen offset. Larger means a clearer choice. Empty when no shifted alignment pairs enough beats |
 | `clock_offset_s` | Window start time minus 12-lead recording start time, from `records.csv` (1 s resolution) |
 | `clock_gap_s` | Fitted position of the window's first sample minus `clock_offset_s` |
 | `neighbour_score` | For windows with no IBI solution: watch beats within 5 ms of a 12-lead beat at the best constant offset in the search band |
-| `neighbour_next_best` | The same count at the next-best alignment in the band |
+| `neighbour_next_best` | The same count at the next-best alignment in the search band |
 | `neighbour_best_decoy` | The highest such count in any decoy band elsewhere in the recording |
+| `step_kind` | Second stage, filled only for windows with a step: `timeline` for a step in the sample timeline between the devices, `watch_waveform` for a step that comes with a change in the watch waveform |
+| `step_time_s` | Time of the step in the window (s) |
+| `step_ms`, `step_se_ms` | Size of the step (12-lead time minus watch time, after the step minus before it) and its standard error |
+| `ibi_offset_before_step_s` | For a `timeline` step: offset of the part of the window before the step, defined as `ibi_offset_s` is. `ibi_offset_s` is then the offset of the part after the step, and the two differ by `step_ms` |
+| `first_stage_offset_s` | For a `timeline` step: the single offset that the first stage gave the window |
 
 ## Limits
 
@@ -124,6 +164,11 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 - The four windows located by the fallback rest on a neighbour prediction and on 12 to 26
   paired beats each. The fallback's acceptance rule was tested on randomly degraded copies of
   windows with a known offset (`code/checks.py`); real artefacts may be more structured.
+- The cause of the millisecond steps is not known. The second stage corrects their effect on the
+  offset without settling which device they come from, and it cannot see steps near the ends of a
+  window or between windows.
+- The weights for beats near the start of a window were fitted to this dataset. Another watch or
+  recorder would need its own.
 - In the mismatched-recording control, 1 of 647 windows was falsely accepted by IBI matching.
 
 ## Citing

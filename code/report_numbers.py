@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 import sync_pipeline as sp
-from run_alignment import CONV, align_dataset
+from run_alignment import CONV, align_dataset, watch_beat_weight
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "report_numbers.txt")
@@ -26,26 +26,30 @@ OVERLAY_WINDOW = "P11_watch_05_post_exercise"      # the window drawn in Figure 
 OVERLAY_SPAN = (8.0, 14.0)                         # seconds of the window that are drawn
 
 
-def pooled_drift(table, pairs, n_boot=4000, seed=3):
+def pooled_drift(table, pairs, n_boot=4000, seed=3, weight=watch_beat_weight):
     """Pooled within-window slope of per-beat offsets (ppm).
 
     Each window's paired beats are centred in time and in offset, and one least-squares
-    slope is fitted to all of them. The standard error comes from resampling participants.
+    slope is fitted to all of them. Beats are weighted by ``weight`` (a function of their
+    time in the window; None for equal weights). The standard error comes from resampling
+    participants.
 
     Returns the estimate, its standard error, the number of beats, and the slope of each
     participant.
     """
-    T, O, G = [], [], []
+    T, O, G, Wt = [], [], [], []
     for w, p in zip(table.watch_record, table.participant):
         tp, op = pairs[w]
         if tp is not None and len(tp) >= 5:
-            T.append(tp - tp.mean())
-            O.append(op - op.mean())
+            wt = np.ones(len(tp)) if weight is None else np.asarray(weight(tp), float)
+            T.append(tp - (wt * tp).sum() / wt.sum())
+            O.append(op - (wt * op).sum() / wt.sum())
+            Wt.append(wt)
             G.append(np.full(len(tp), p, dtype=object))
-    T, O, G = map(np.concatenate, (T, O, G))
+    T, O, G, Wt = map(np.concatenate, (T, O, G, Wt))
     groups = pd.unique(G)
-    sxy = np.array([(T[G == g] * O[G == g]).sum() for g in groups])
-    sxx = np.array([(T[G == g] ** 2).sum() for g in groups])
+    sxy = np.array([(Wt[G == g] * T[G == g] * O[G == g]).sum() for g in groups])
+    sxx = np.array([(Wt[G == g] * T[G == g] ** 2).sum() for g in groups])
     rng = np.random.default_rng(seed)
     boot = [sxy[i].sum() / sxx[i].sum() for i in rng.integers(0, len(groups), (n_boot, len(groups)))]
     return 1e6 * sxy.sum() / sxx.sum(), 1e6 * np.std(boot), len(T), pd.Series(1e6 * sxy / sxx, index=groups)
@@ -90,8 +94,14 @@ def main(dataset_dir, out_txt):
     d = table.ibi_minus_published_ms[reliable & ibi]
     say("  windows %d of %d; mean %.2f ms, median %.2f ms, SD %.2f ms, largest %.2f ms"
         % (len(d), reliable.sum(), d.mean(), d.median(), d.std(), d.abs().max()))
-    for k in (1, 2, 4, 6):
+    for k in (1, 2, 4, 6, 7):
         say("  within %d ms: %d (%.1f%%)" % (k, (d.abs() <= k).sum(), 100 * (d.abs() <= k).mean()))
+    stepped = table.first_stage_offset_s.notna()
+    d1 = d.copy()
+    d1[stepped[d.index]] = 1e3 * (table.first_stage_offset_s - table.published_offset_s)[stepped & reliable & ibi]
+    say("  second stage: %d of these windows have a step and take the offset of the part after it; with the single "
+        "first-stage offset in those windows instead: mean %.2f ms, SD %.2f ms, largest %.2f ms, within 1 ms %d, within 2 ms %d"
+        % ((stepped & reliable & ibi).sum(), d1.mean(), d1.std(), d1.abs().max(), (d1.abs() <= 1).sum(), (d1.abs() <= 2).sum()))
     q = table.residual_sd_ms[ibi]
     say("  scatter of paired beats about the fitted line: median %.2f ms (interquartile range %.2f to %.2f)"
         % (q.median(), q.quantile(0.25), q.quantile(0.75)))
@@ -105,7 +115,7 @@ def main(dataset_dir, out_txt):
     paired_pub, under_pub = [], []
     for _, u in differ.iterrows():
         fit, _ = sp.evaluate(details["beats_watch"][u.watch_record], details["beats_ref"][u.reference_record],
-                             u.published_offset_s + CONV)
+                             u.published_offset_s + CONV, weight=watch_beat_weight)
         paired_pub.append(fit["n_inl"])
         under_pub.append(fit["n_ref"])
     differ["difference_s"] = differ.ibi_offset_s - differ.published_offset_s
@@ -130,14 +140,17 @@ def main(dataset_dir, out_txt):
 
     say("\nDRIFT WITHIN A WINDOW (IBI-synchronised windows; standard errors from resampling participants)")
     T = table[ibi]
-    est, se, n, by_participant = pooled_drift(T, details["pairs"])
+    pairs = details["pairs_second_stage"]                    # steps in the sample timeline taken out
+    est, se, n, by_participant = pooled_drift(T, pairs)
     say("  all: %.1f +- %.1f ppm over %d paired beats; %.2f ms over 30 s" % (est, se, n, est * 30e-3))
+    e1, s1, _, _ = pooled_drift(T, details["pairs"])
+    say("  before the second stage, with the steps left in the per-beat offsets: %.1f +- %.1f ppm" % (e1, s1))
     lowest = by_participant.idxmin()
-    e2, s2, _, _ = pooled_drift(T[T.participant != lowest], details["pairs"])
+    e2, s2, _, _ = pooled_drift(T[T.participant != lowest], pairs)
     say("  most negative participant %s: %.1f ppm; without that participant: %.1f +- %.1f ppm"
         % (lowest, by_participant.min(), e2, s2))
     for cond in ("pre_exercise", "post_exercise"):
-        e, s, _, _ = pooled_drift(T[T.condition == cond], details["pairs"])
+        e, s, _, _ = pooled_drift(T[T.condition == cond], pairs)
         say("  %s: %.1f +- %.1f ppm" % (cond, e, s))
     say("  median across participants %.1f ppm; negative in %d of %d"
         % (by_participant.median(), (by_participant < 0).sum(), len(by_participant)))

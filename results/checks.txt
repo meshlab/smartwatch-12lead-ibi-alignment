@@ -21,13 +21,119 @@ GAP-TOLERANT FALLBACK, LEAVE-ONE-OUT
   prediction error in the recordings without misses: SD 0.41 s, largest 1.23 s
 
 REFERENCE LEAD
-  lead II: IBI-synchronised 643 (same windows as lead I: True); offset shift median +5.2 ms; per-recording median shift -2.4 to +18.3 ms
-  lead V5: IBI-synchronised 643 (same windows as lead I: True); offset shift median +5.5 ms; per-recording median shift -1.6 to +16.5 ms
+  lead II: IBI-synchronised 643 (same windows as lead I: True); offset shift median +5.1 ms; per-recording median shift -2.3 to +18.3 ms
+  lead V5: IBI-synchronised 643 (same windows as lead I: True); offset shift median +5.5 ms; per-recording median shift -1.7 to +16.5 ms
 
 TIMING POINT
   recordings with the larger deflection downward in lead I: 20, from 11 participants
   windows in those recordings: 201; IBI-synchronised with R-peak timing 199, with downward timing 199
-  offset with downward timing minus offset with R-peak timing: median -3.94 ms (|median| 3.9 ms), over 199 windows
-  R-peak timing, difference from published offset on 188 reliable windows: median +0.28 ms, SD 0.70 ms
-  downward timing, difference from published offset on 188 reliable windows: median -3.53 ms, SD 1.97 ms
+  offset with downward timing minus offset with R-peak timing: median -3.93 ms (|median| 3.9 ms), over 199 windows
+  R-peak timing, difference from published offset on 188 reliable windows: median +0.23 ms, SD 0.63 ms
+  downward timing, difference from published offset on 188 reliable windows: median -3.58 ms, SD 1.96 ms
+
+STEPS WITHIN A WINDOW
+  windows tested: 643; BIC gain of the step model that 99.9% of step-free simulated windows stay below: 11.4
+  windows with a step: 12 (expected by chance: 0.6); before exercise 6, after exercise 6; participants 10
+  published flags of the step windows: reliable 12 of 12
+  windows flagged unreliable: 46, of which tested 42; with a step 0; their largest BIC gain 8.2
+  if steps were as common among them as among the 601 tested windows flagged reliable, expected: 0.8
+  share of injected steps that the test finds in the windows flagged unreliable: 2 ms 38%, 4 ms 76%, 6 ms 84%
+  scatter of paired beats about the line, median: windows flagged unreliable 1.00 ms, flagged reliable 0.44 ms
+  step = change in 12-lead time minus watch time; timing-point changes are across the step, within one device
+  window                           step (ms)  at (s)   samples   line (ppm)  with step (ppm)    lead II-I (ms) watch down-R (ms)
+  P31_watch_08_post_exercise  -10.07 +- 0.21    10.8     -5.03         -429        +4 +- 11     -0.06 +- 0.10    +0.07 +- 0.41
+  P18_watch_05_post_exercise   -6.24 +- 0.25     7.9     -3.12         -197        -1 +- 12     +0.05 +- 0.17    -0.17 +- 0.18
+  P21_watch_08_pre_exercise    -4.14 +- 0.13    14.8     -2.07         -212        +6 +- 8      -0.05 +- 0.13    +0.30 +- 0.43
+  P09_watch_09_post_exercise   -4.30 +- 0.22    11.8     -2.15         -204        -8 +- 13     -0.27 +- 0.24    -0.26 +- 0.16
+  P28_watch_03_pre_exercise    -4.09 +- 0.26    13.1     -2.04         -207        +3 +- 16     +0.00 +- 0.09    -0.05 +- 0.39
+  P14_watch_10_post_exercise   -3.63 +- 0.36    14.9     -1.81         -203        -4 +- 23     -0.34 +- 0.23    -0.89 +- 0.59
+  P06_watch_02_post_exercise   -4.14 +- 0.48    23.1     -2.07         -169        +8 +- 28     +0.15 +- 0.32    -0.83 +- 0.32
+  P26_watch_05_pre_exercise    -1.96 +- 0.21    10.2     -0.98          -98       -16 +- 12     +0.17 +- 0.27    +1.89 +- 0.82
+  P04_watch_03_pre_exercise    +7.61 +- 1.36     6.4     +3.81         +170        +3 +- 52     +0.25 +- 0.17    +6.73 +- 1.70
+  P04_watch_07_post_exercise   -1.76 +- 0.34    25.2     -0.88          -64        -3 +- 18     -0.17 +- 0.11    +0.12 +- 0.27
+  P01_watch_10_pre_exercise    -4.13 +- 0.80    19.9     -2.07         -190       +23 +- 51     +0.28 +- 0.29    +0.23 +- 0.34
+  P31_watch_09_pre_exercise    -1.82 +- 0.37     4.7     -0.91          -54       -24 +- 12     +0.32 +- 0.13    +0.91 +- 0.59
+  in the step windows, at the window close the line fit lies -3.1 to 1.4 ms from the step fit (largest |difference| 3.1 ms); the single first-stage offset differs from the published offset by 0.6 to 4.0 ms
+  line-fit slope beyond +-100 ppm: 17 windows, of which 9 have a step; the others have a median slope standard error of 79 ppm (all windows: 10 ppm)
+  pooled drift, all IBI-synchronised windows: -9.1 +- 2.1 ppm (25306 beats)
+  pooled drift, without the step windows: -6.1 +- 1.9 ppm (24837 beats)
+  second stage, the 11 windows with a step in the sample timeline: offset of each part (dataset definition, s), published offset minus each (ms), scatter of paired beats about one line and about the step fit (ms), 12-lead samples to insert, and what is left of the step after that (ms)
+  window                          before      after  pub-before  pub-after  sd line  sd step  samples   left
+  P31_watch_08_post_exercise    385.4102   385.4001      -10.18      -0.12     2.56     0.34        5  -0.07
+  P18_watch_05_post_exercise    225.4651   225.4588       -7.06      -0.82     1.57     0.39        3  -0.24
+  P21_watch_08_pre_exercise     397.6736   397.6695       -2.62      +1.53     1.02     0.18        2  -0.14
+  P09_watch_09_post_exercise    435.0239   435.0196       -3.92      +0.38     1.13     0.36        2  -0.30
+  P28_watch_03_pre_exercise     143.7432   143.7391       -3.19      +0.90     1.04     0.39        2  -0.09
+  P14_watch_10_post_exercise    474.5855   474.5819       -3.51      +0.12     1.04     0.54        2  +0.37
+  P06_watch_02_post_exercise     94.8071    94.8030       -1.13      +3.01     1.44     0.91        2  -0.14
+  P26_watch_05_pre_exercise     262.2623   262.2603       -1.29      +0.67     0.57     0.30        1  +0.04
+  P04_watch_07_post_exercise    336.1143   336.1125       -0.27      +1.49     0.77     0.61        1  +0.24
+  P01_watch_10_pre_exercise     498.4624   498.4583       -0.42      +3.71     1.54     1.13        2  -0.13
+  P31_watch_09_pre_exercise     452.8735   452.8716       -1.47      +0.36     0.62     0.50        1  +0.18
+  scatter of paired beats: about one line median 1.04 ms (0.57 to 2.56); about the step fit median 0.39 ms (0.18 to 1.13); windows without a step, about their line: median 0.45 ms
+  beats within 2 ms of the fit: 374 of 438 at the first-stage offset, 431 with the two offsets; largest distance of a beat from one line: 1.7 to 11.4 ms
+  published offset minus the before-step offset: -10.2 to -0.3 ms; minus the after-step offset: -0.8 to 3.7 ms; nearer to the part with more beats in 10 of 11
+  12-lead samples to insert at the step: 5, 3, 2, 2, 2, 2, 2, 1, 1, 2, 1; left of the step after that: -0.30 to 0.37 ms
+  pooled drift with those steps taken out of the per-beat offsets: -6.0 +- 1.9 ppm (25306 beats)
+  steps with a change of more than 3 standard errors in the watch's own timing point (put down to the watch waveform, not counted below): P04_watch_03_pre_exercise
+  time in which the test can place a step (six beats clear of each end of a window): 13412 s in 643 windows
+  steps in the sample timeline: 11, one per 20 min of that time (95% interval one per 11 to 41 min); recordings with a step 11 of 64, with two or more 0
+  net size of those steps: -46.3 ms, -3.4 ppm of that time
+  share of injected steps that the test finds, by size: 1.0 ms 29%, 1.5 ms 56%, 2.0 ms 77%, 3.0 ms 89%, 4.0 ms 96%, 6.0 ms 98%
+  12-lead recording time: 34838 s, of which the test can place a step in 38%; at the same rate throughout, steps in all: 29 (95% interval 14 to 51)
+  drift rate within a window (slope of a line through that window's per-beat offsets), 643 windows: median -5.1 ppm, interquartile range -12.7 to 2.7, 5th to 95th percentile -38 to 25, range -429 to 170
+  standard error of that rate: median 10.4 ppm, interquartile range 7.5 to 15.2
+  windows without a step and within +-100 ppm: 623; precision-weighted mean -3.9 ppm
+  a kernel density estimate of their rates has 1 mode at least a tenth as high as its peak, the highest at -5 ppm, and 3 smaller bumps in the tails
+  windows within two standard errors of that mean: 568 of 643; SD of (rate - mean) / standard error in the 623 windows: 1.17
+  precision-weighted mean by participant (32 participants): -14.9 to 3.6 ppm, median -4.5, SD 4.1
+
+RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS
+  recordings left out because the clock gap spans 2 s or more (a clock step): P05_rest_post_exercise, P11_rest_post_exercise
+  recordings used: 62 (624 windows); time from first to last window: median 455 s (405 to 511)
+  spread of the clock gap within a recording: median 0.98 s, largest 1.42 s; more than 1 s in 29 recordings
+  rate of the 12-lead timeline against the watch's clock stamps: +192 +- 91 ppm (95% interval 18 to 367); before exercise +110, after exercise +281
+  SD about that rate: 0.31 s (a stamp error uniform over 1 s gives 0.29 s); SD of the rate estimate from such a stamp error alone: 84 ppm
+
+CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL
+  changes of the clock gap of 2 s or more between consecutive windows of a recording:
+    P05_rest_post_exercise: -4.89 s between P05_watch_05_post_exercise and P05_watch_06_post_exercise; 12-lead beat intervals between the two windows: 16, 0.63 to 4.09 times the local median
+    P11_rest_post_exercise: -6.32 s between P11_watch_01_post_exercise and P11_watch_02_post_exercise; 12-lead beat intervals between the two windows: 44, 0.98 to 1.01 times the local median
+  spread of the clock gap in the recordings without such a change: largest 1.42 s
+  interruptions of the 12-lead signal (start and end in s; position; longest stretch without a beat; change of the clock gap from the last window that starts before it to the first that starts after it; change of the offset across it inside a window):
+    P05_rest_post_exercise: 264.47 to 264.50 s (transient); inside P05_watch_05_post_exercise; 3.8 s without a beat; clock gap -4.89 s; offset across it n/a
+    P16_rest_post_exercise: 23.05 to 23.30 s (transient); before the first window; 1.4 s without a beat; clock gap n/a; offset across it n/a
+    P18_rest_post_exercise: 107.70 to 107.72 s (transient); inside P18_watch_02_post_exercise; 0.7 s without a beat; clock gap +0.17 s; offset across it -0.40 +- 0.34 ms
+    P18_rest_post_exercise: 194.29 to 196.69 s (flat); inside P18_watch_04_post_exercise; 6.6 s without a beat; clock gap -0.25 s; offset across it -0.99 +- 0.67 ms
+    P24_rest_post_exercise: 8.11 to 9.06 s (transient); before the first window; 2.4 s without a beat; clock gap n/a; offset across it n/a
+    P24_rest_post_exercise: 19.27 to 19.28 s (transient); before the first window; 2.0 s without a beat; clock gap n/a; offset across it n/a
+    P29_rest_post_exercise: 18.59 to 18.60 s (transient); before the first window; 0.9 s without a beat; clock gap n/a; offset across it n/a
+
+TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW
+  paired beats within 10 ms of their window's fit: 25319 in 643 windows. Relative SD is the root mean square of a beat's residual, scaled by its window's robust SD at 8 to 22 s, relative to beats at 8 to 22 s
+  time in window    beats  mean (ms)  relative SD   weight
+   0.30 to  0.40 s     82      -1.53         6.71     0.02
+   0.40 to  0.50 s     78      -1.09         5.83     0.04
+   0.50 to  0.60 s     89      -0.53         3.61     0.08
+   0.60 to  0.80 s    173      +0.05         2.54     0.16
+   0.80 to  1.00 s    168      -0.20         1.92     0.26
+   1.00 to  1.50 s    422      +0.06         1.59     0.33
+   1.50 to  2.00 s    429      -0.03         2.01     0.36
+   2.00 to  3.00 s    852      -0.03         1.75     0.40
+   3.00 to  4.00 s    857      -0.01         1.43     0.46
+   4.00 to  6.00 s   1691      -0.00         1.42     0.55
+   6.00 to  8.00 s   1705      +0.03         1.19     0.66
+   8.00 to 15.00 s   6013      +0.01         1.07     0.85
+  15.00 to 22.00 s   6009      +0.01         0.92     0.97
+  22.00 to 28.00 s   5184      -0.01         1.01     0.99
+  28.00 to 29.00 s    853      +0.00         1.01     1.00
+  29.00 to 29.85 s    714      +0.03         1.08     1.00
+  relative variance fitted to the bins before 15 s: 1 + 730 exp(-t / 0.13 s) + 3.25 exp(-t / 3.8 s); the weights use 1 + 650 exp(-t / 0.13 s) + 2.7 exp(-t / 4.2 s)
+  earliest watch beat in any window: 0.31 s; windows with a watch beat in the first second: 585 of 643
+  control: 12-lead lead I at 128 Hz, cut to 30 s at each window's position and processed alone; beat time minus the time from processing the whole recording, by distance from the nearer end of the cut (25812 beats):
+    0.15 to 0.30 s:   118 beats, SD 0.107 ms, largest 0.59 ms
+    0.30 to 0.50 s:   341 beats, SD 0.047 ms, largest 0.41 ms
+    0.50 to 1.00 s:   890 beats, SD 0.032 ms, largest 0.56 ms
+    1.00 to 2.00 s:  1770 beats, SD 0.012 ms, largest 0.16 ms
+    2.00 to 15.00 s: 22693 beats, SD 0.001 ms, largest 0.04 ms
 

@@ -122,7 +122,7 @@ def rpeak_times(x, fs, polarity=1, fs_work=None, edge=0.15, interp=True, stamp="
 # IBI matching
 # --------------------------------------------------------------------------------------
 
-def ibi_match(tw, tr, L=20, lo=None, hi=None):
+def ibi_match(tw, tr, L=20, lo=None, hi=None, weight=None):
     """Match every run of L consecutive IBIs in the window against the reference.
 
     Parameters
@@ -133,6 +133,10 @@ def ibi_match(tw, tr, L=20, lo=None, hi=None):
         Number of IBIs in a run.
     lo, hi : float or None
         If given, only offsets inside [lo, hi] seconds are considered.
+    weight : callable or None
+        Relative weight of a window beat as a function of its time in the window (1 for a
+        beat timed as well as any). Each IBI then counts in the distance in proportion to
+        the precision of its two beats. None weights all IBIs equally.
 
     Returns
     -------
@@ -144,7 +148,12 @@ def ibi_match(tw, tr, L=20, lo=None, hi=None):
     if len(ibw) < L or len(ibr) < L:
         return np.array([]), np.array([]), np.array([])
     W, R = sliding_window_view(ibw, L), sliding_window_view(ibr, L)
-    d2 = (W ** 2).sum(1)[:, None] + (R ** 2).sum(1)[None, :] - 2.0 * W @ R.T
+    if weight is None:
+        d2 = (W ** 2).sum(1)[:, None] + (R ** 2).sum(1)[None, :] - 2.0 * W @ R.T
+    else:
+        w = np.asarray(weight(tw), float)
+        U = sliding_window_view(2.0 / (1.0 / w[:-1] + 1.0 / w[1:]), L)      # weight of each IBI
+        d2 = (U * W ** 2).sum(1)[:, None] + U @ (R ** 2).T - 2.0 * (U * W) @ R.T
     if lo is not None:
         off = tr[None, :len(R)] - tw[:len(W), None]
         d2 = np.where((off >= lo) & (off <= hi), d2, np.inf)
@@ -185,9 +194,13 @@ def pair_beats(tw, tr, off0, tol=0.05):
     return tw[keep], tr[near][keep] - tw[keep]
 
 
-def fit_line(t, o, thr=0.010, seed=0):
+def fit_line(t, o, thr=0.010, seed=0, weight=None):
     """Robust line through per-beat offsets: RANSAC (10 ms inlier band, as in the paper),
     then least squares on the inliers.
+
+    ``weight`` is None or a callable giving the relative weight of a beat from its time in
+    the window. With it, the least-squares step is weighted, and the residual SD is that
+    of a beat of weight 1.
 
     Returns slope (s/s), intercept at t = 0 (s), number of inliers, residual SD (s),
     standard error of the slope, and the inlier mask.
@@ -202,14 +215,22 @@ def fit_line(t, o, thr=0.010, seed=0):
     if len(ti) < 5:
         return bad
     A = np.c_[ti, np.ones_like(ti)]
-    (slope, intercept), *_ = np.linalg.lstsq(A, oi, rcond=None)
-    resid = oi - A @ [slope, intercept]
-    sd = resid.std(ddof=2)
-    slope_se = sd / np.sqrt(((ti - ti.mean()) ** 2).sum())
+    if weight is None:
+        (slope, intercept), *_ = np.linalg.lstsq(A, oi, rcond=None)
+        resid = oi - A @ [slope, intercept]
+        sd = resid.std(ddof=2)
+        slope_se = sd / np.sqrt(((ti - ti.mean()) ** 2).sum())
+    else:
+        w = np.asarray(weight(ti), float)
+        root = np.sqrt(w)
+        (slope, intercept), *_ = np.linalg.lstsq(A * root[:, None], oi * root, rcond=None)
+        resid = oi - A @ [slope, intercept]
+        sd = np.sqrt((w * resid ** 2).sum() / (len(ti) - 2))
+        slope_se = sd * np.sqrt(np.linalg.inv(A.T @ (A * w[:, None]))[0, 0])
     return float(slope), float(intercept), int(mask.sum()), float(sd), float(slope_se), mask
 
 
-def evaluate(tw, tr, off0, dur=30.0):
+def evaluate(tw, tr, off0, dur=30.0, weight=None):
     """Pair beats at a candidate offset and fit the line.
 
     Returns a dict and the inlier pairs (window beat times, per-beat offsets). The dict
@@ -219,7 +240,7 @@ def evaluate(tw, tr, off0, dur=30.0):
     ``recall`` (n_inl / n_ref).
     """
     tp, op = pair_beats(tw, tr, off0)
-    slope, intercept, n_inl, sd, slope_se, mask = fit_line(tp, op)
+    slope, intercept, n_inl, sd, slope_se, mask = fit_line(tp, op, weight=weight)
     c = intercept if np.isfinite(intercept) else off0
     n_ref = int(((tr > c + 0.15) & (tr < c + dur - 0.15)).sum())
     fit = dict(offset=intercept, offset_close=intercept + slope * dur, slope=slope, slope_se=slope_se,
@@ -233,7 +254,8 @@ def evaluate(tw, tr, off0, dur=30.0):
 # One window, and all windows of one recording
 # --------------------------------------------------------------------------------------
 
-def sync_window(tw, tr, Ls=(20, 10, 6), min_agree=3, lo=None, hi=None, min_frac=0.6, max_slope=2e-3):
+def sync_window(tw, tr, Ls=(20, 10, 6), min_agree=3, lo=None, hi=None, min_frac=0.6, max_slope=2e-3,
+                weight=None):
     """Locate one window in the reference by IBI matching.
 
     Parameters
@@ -250,6 +272,9 @@ def sync_window(tw, tr, Ls=(20, 10, 6), min_agree=3, lo=None, hi=None, min_frac=
         Share of reference beats under the window that must pair within 10 ms of the line.
     max_slope : float
         Largest admissible |slope| (s/s).
+    weight : callable or None
+        Relative weight of a window beat as a function of its time in the window, used in
+        the IBI distance and in the line fit. None weights all beats equally.
 
     Returns
     -------
@@ -264,23 +289,23 @@ def sync_window(tw, tr, Ls=(20, 10, 6), min_agree=3, lo=None, hi=None, min_frac=
                slope=np.nan, slope_se=np.nan, n_pair=0, n_inl=0, resid_sd=np.nan, n_ref=0,
                recall=0.0, slope_vec=np.nan, slip_ratio=np.nan, ok=False)
     for L in Ls:
-        off, _, t0 = ibi_match(tw, tr, L, lo, hi)
+        off, _, t0 = ibi_match(tw, tr, L, lo, hi, weight)
         if out["L"] == 0:
             out.update(L=L, n_vec=len(off))
         for c, n in clusters(off):
             if n < min_agree:
                 break
-            fit, pairs = evaluate(tw, tr, c)
+            fit, pairs = evaluate(tw, tr, c, weight=weight)
             if np.isfinite(fit["offset"]) and fit["recall"] >= min_frac and abs(fit["slope"]) <= max_slope:
                 out.update(fit, L=L, n_vec=len(off), n_agree=n, ok=True)
                 member = np.abs(off - c) <= 0.010
                 if member.sum() >= 5:
-                    out["slope_vec"] = fit_line(t0[member], off[member])[0]
-                return slip_check(out, pairs, tw, tr)
+                    out["slope_vec"] = fit_line(t0[member], off[member], weight=weight)[0]
+                return slip_check(out, pairs, tw, tr, weight)
     return out, None
 
 
-def slip_check(out, pairs, tw, tr):
+def slip_check(out, pairs, tw, tr, weight=None):
     """Test offsets shifted by one or two beats either way, and move if one fits more tightly.
 
     ``slip_ratio`` is the best shifted residual SD divided by the accepted one; values
@@ -291,7 +316,7 @@ def slip_check(out, pairs, tw, tr):
     best = None
     if np.isfinite(rr):
         for k in (-2, -1, 1, 2):
-            fit, p2 = evaluate(tw, tr, out["offset"] + k * rr)
+            fit, p2 = evaluate(tw, tr, out["offset"] + k * rr, weight=weight)
             enough = np.isfinite(fit["offset"]) and fit["n_inl"] >= 0.5 * out["n_inl"]
             if enough and (best is None or fit["resid_sd"] < best[0]["resid_sd"]):
                 best = (fit, p2)
@@ -371,6 +396,109 @@ def convert_offset(offset, fs_ref=500.0, fs_win=128.0, to="end"):
 
 
 # --------------------------------------------------------------------------------------
+# Second stage: a step in the offset within a window
+# --------------------------------------------------------------------------------------
+
+def per_beat_offsets(tw, tr, fit, window_s=30.0, absolute=False):
+    """Per-beat offsets of one synchronised window.
+
+    Returns the window beat times (s) and the offset of each beat's nearest reference beat
+    (reference time minus window time) in ms about the window median. Beats more than 25 ms
+    from the fitted line are left out. With ``absolute=True`` the median (s) is returned as
+    a third value, so that ``median + offsets / 1000`` is the offset in seconds.
+    """
+    tp, op = pair_beats(tw, tr, fit["offset"] + 0.5 * window_s * fit["slope"], tol=0.05)
+    keep = np.abs(op - (fit["offset"] + fit["slope"] * tp)) <= 0.025
+    median = np.median(op[keep])
+    out = tp[keep], 1e3 * (op[keep] - median)
+    return out + (float(median),) if absolute else out
+
+
+def fit_line_and_step(t, o, min_side=6, weight=None):
+    """Least-squares fit of a line, and of a line with one step between two beats.
+
+    The step position is the one that fits best, with at least ``min_side`` beats on each
+    side. ``bic_gain`` is the Bayesian information criterion of the line minus that of
+    the step model (positive favours the step). Slopes are in ppm, offsets in ms.
+    ``slope_line`` and ``slope_line_se`` are the drift rate of the window and its standard
+    error: they use the beats of this window only.
+
+    ``weight`` is None or a callable giving the relative weight of a beat from its time in
+    the window. With it both fits are weighted, and the SDs are those of a beat of weight 1.
+    """
+    n = len(t)
+    w = np.ones(n) if weight is None else np.asarray(weight(t), float)
+    root = np.sqrt(w)
+    A = np.c_[np.ones(n), t]
+    c_line, *_ = np.linalg.lstsq(A * root[:, None], o * root, rcond=None)
+    rss_line = float((w * (o - A @ c_line) ** 2).sum())
+    best = None
+    for k in range(min_side, n - min_side + 1):              # step between beat k - 1 and beat k
+        B = np.c_[np.ones(n), t, (np.arange(n) >= k).astype(float)]
+        c, *_ = np.linalg.lstsq(B * root[:, None], o * root, rcond=None)
+        rss = float((w * (o - B @ c) ** 2).sum())
+        if best is None or rss < best[0]:
+            best = (rss, k, c, B)
+    rss, k, c, B = best
+    se = np.sqrt(np.diag(rss / (n - 3) * np.linalg.inv(B.T @ (B * w[:, None]))))
+
+    def bic(r, n_par):
+        return n * np.log(r / n) + n_par * np.log(n)
+
+    se_line = np.sqrt(rss_line / (n - 2) * np.linalg.inv(A.T @ (A * w[:, None]))[1, 1])
+    return dict(n=n, k=k, bic_gain=bic(rss_line, 2) - bic(rss, 4),
+                slope_line=1e3 * c_line[1], slope_line_se=1e3 * se_line,
+                sd_line=np.sqrt(rss_line / (n - 2)), line=c_line,
+                step_ms=c[2], step_se=se[2], step_t=0.5 * (t[k - 1] + t[k]),
+                slope_step=1e3 * c[1], slope_step_se=1e3 * se[1], sd_step=np.sqrt(rss / (n - 4)), coef=c)
+
+
+def step_test_threshold(beat_times, n_null=1500, seed=11, quantile=0.999, weight=None):
+    """Threshold on ``bic_gain`` above which a window counts as having a step.
+
+    It is the given quantile of ``bic_gain`` over ``n_null`` simulated step-free windows.
+    Each has the beat times of one of the real windows (``beat_times``, a list of arrays)
+    and white noise in place of the offsets. With ``weight``, the noise of each beat has
+    the variance that its weight implies, and the fits are weighted.
+    """
+    rng = np.random.default_rng(seed)
+    null = []
+    for _ in range(n_null):
+        t = beat_times[rng.integers(len(beat_times))]
+        noise = rng.standard_normal(len(t))
+        if weight is not None:
+            noise = noise / np.sqrt(np.asarray(weight(t), float))
+        null.append(fit_line_and_step(t, noise, weight=weight)["bic_gain"])
+    return float(np.quantile(null, quantile))
+
+
+def step_offsets(model, median, window_s=30.0):
+    """Offsets (s) of the two parts of a window with a step, from its step model.
+
+    Both are the fitted line taken at the window close, as the single offset of the first
+    stage is: the part before the step without the step term, the part after it with it.
+    They differ by exactly the step. ``median`` is the third value of ``per_beat_offsets``.
+    """
+    c = model["coef"]
+    after = median + 1e-3 * (c[0] + c[1] * window_s + c[2])
+    return after - 1e-3 * c[2], after
+
+
+def nearest_difference(a, b):
+    """For each time in a, the nearest time in b minus it (ms)."""
+    j = np.clip(np.searchsorted(b, a), 1, len(b) - 1)
+    near = np.where(np.abs(b[j - 1] - a) <= np.abs(b[j] - a), j - 1, j)
+    return 1e3 * (b[near] - a)
+
+
+def change_across(times, diff_ms, t_step):
+    """Change in the mean of diff_ms from before to after t_step, with its standard error."""
+    ok = np.abs(diff_ms - np.median(diff_ms)) < 15
+    before, after = diff_ms[ok & (times <= t_step)], diff_ms[ok & (times > t_step)]
+    return after.mean() - before.mean(), np.sqrt(after.var(ddof=1) / len(after) + before.var(ddof=1) / len(before))
+
+
+# --------------------------------------------------------------------------------------
 # Gap-tolerant beat matching around a prediction from neighbouring windows
 # --------------------------------------------------------------------------------------
 
@@ -407,7 +535,8 @@ def band_score(tw, tr, off_pred, band=1.5, tol=0.010):
     return c[0] if c else (0, np.nan)
 
 
-def refine_from_neighbours(tw, tr, off_pred, band=1.5, step=3.7, reach=400.0, margin=1.5, tol=0.005):
+def refine_from_neighbours(tw, tr, off_pred, band=1.5, step=3.7, reach=400.0, margin=1.5, tol=0.005,
+                           weight=None):
     """Locate a window that has no IBI solution, starting from a predicted offset.
 
     ``off_pred`` is the window's offset predicted from the clock gap of the nearest
@@ -449,7 +578,7 @@ def refine_from_neighbours(tw, tr, off_pred, band=1.5, step=3.7, reach=400.0, ma
             continue
         decoys.append(band_score(tw, tr, o, band, tol)[0])
 
-    fit, pairs = evaluate(tw, tr, c)
+    fit, pairs = evaluate(tw, tr, c, weight=weight)    # the counts above are not weighted
     out.update(score=score, next_best=next_best, best_decoy=int(max(decoys)) if decoys else 0,
                n_decoys=len(decoys), fit=fit, pairs=pairs)
     if decoys and np.isfinite(fit["offset"]) and score > max(decoys):

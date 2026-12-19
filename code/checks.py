@@ -15,26 +15,39 @@ Checks (names for --only):
     leads          12-lead beats taken from lead II and V5 instead of lead I
     fiducial       the downward QRS deflection timed instead of the R-peak, in recordings
                    where it is the larger deflection in lead I
+    steps          steps in the per-beat offsets within a window (a line against a line
+                   with one step), how often they occur, the drift estimate with and without
+                   those windows, and the distribution of the drift rate across windows
+    clock_rate     rate of the 12-lead timeline against the watch's clock stamps across the
+                   windows of a recording
+    interruptions  changes of the clock gap of 2 s or more between windows, and transients
+                   and flat stretches in the 12-lead signal
+    window_start   timing error of a watch beat against its time in the window, and the
+                   weights that follow from it
 
 The default output is ../results/checks.txt (the text is also printed).
-All checks together take about eight minutes.
+All checks together take about nine minutes.
 """
 import io
 import os
 import sys
 import time
+import warnings
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
 import pandas as pd
+import wfdb
+from scipy import stats
 
 import sync_pipeline as sp
-from run_alignment import CONV, FS_REF, REFERENCE_LEAD, align_dataset, read_signal
+from run_alignment import CONV, FS_REF, REFERENCE_LEAD, WINDOW_S, align_dataset, read_signal, watch_beat_weight
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "checks.txt")
-ALL = ("mismatched", "degraded", "leave_one_out", "leads", "fiducial")
+ALL = ("mismatched", "degraded", "leave_one_out", "leads", "fiducial", "steps", "clock_rate", "interruptions",
+       "window_start")
 
 
 def window_centre_offset(fit):
@@ -64,7 +77,7 @@ def check_mismatched(table, details, say):
     for ref, g in table.groupby("reference_record", sort=True):
         other = nxt[ref[:3]] + ref[3:]
         results, _ = sp.sync_recording([details["beats_watch"][w] for w in g.watch_record],
-                                       details["beats_ref"][other], g.clock_offset_s.values)
+                                       details["beats_ref"][other], g.clock_offset_s.values, weight=watch_beat_weight)
         accepted += [(w, r["method"]) for (r, _), w in zip(results, g.watch_record) if r["ok"]]
     say("  falsely accepted: %d of %d" % (len(accepted), len(table)))
     for w, method in accepted:
@@ -109,7 +122,7 @@ def check_degraded(table, details, say, n_copies=30, seed=2026):
             tw = degrade(tw_true, rng.uniform(0.25, 0.55), rng.uniform(0.10, 0.55), 0.0023, rng)
             off_pred = c_true + rng.uniform(-1.0, 1.0)
             cands = sp.band_candidates(tw, tr, off_pred, tol=0.005, k=2)
-            out = sp.refine_from_neighbours(tw, tr, off_pred)
+            out = sp.refine_from_neighbours(tw, tr, off_pred, weight=watch_beat_weight)
             best = cands[0][0] if cands else 0
             nxt = cands[1][0] if len(cands) > 1 else 0
             rows.append(dict(correct=bool(cands and abs(cands[0][1] - c_true) < 0.03),
@@ -134,7 +147,7 @@ def check_leave_one_out(table, details, say):
         tw, tr = details["beats_watch"][r.watch_record], details["beats_ref"][r.reference_record]
         c_true = window_centre_offset(details["fits"][r.watch_record])
         cands = sp.band_candidates(tw, tr, off_pred, tol=0.005, k=1)
-        out = sp.refine_from_neighbours(tw, tr, off_pred)
+        out = sp.refine_from_neighbours(tw, tr, off_pred, weight=watch_beat_weight)
         rows.append(dict(watch_record=r.watch_record, reference_record=r.reference_record,
                          prediction_error_s=off_pred - c_true, status=out["status"],
                          hit=bool(cands and abs(cands[0][1] - c_true) < 0.03),
@@ -196,6 +209,475 @@ def check_fiducial(dataset_dir, table, say):
             % (name, rel.sum(), d.median(), d.std()))
 
 
+# --------------------------------------------------------------------------------------
+# Steps in the per-beat offsets within a window
+
+def per_beat_offsets(details, watch_record, reference_record):
+    """Per-beat offsets of one window: watch beat times (s) and the offset of each beat's
+    nearest 12-lead beat (12-lead time minus watch time, in ms about the window median).
+    Beats more than 25 ms from the window's fitted line are left out."""
+    return sp.per_beat_offsets(details["beats_watch"][watch_record], details["beats_ref"][reference_record],
+                               details["fits"][watch_record])
+
+
+def fit_line_and_step(t, o, min_side=6):
+    """sync_pipeline.fit_line_and_step with the watch beats weighted by their time in the window."""
+    return sp.fit_line_and_step(t, o, min_side, weight=watch_beat_weight)
+
+
+def find_steps(table, details, n_null=1500, seed=11, min_beats=16):
+    """Fit a line and a line with one step to the per-beat offsets of every IBI-synchronised
+    window, and flag the windows where the step wins.
+
+    The threshold on ``bic_gain`` is its 99.9th percentile over ``n_null`` simulated windows
+    that have the beat times of a real window and white noise in place of the offsets.
+
+    Returns a DataFrame (one row per window, with ``is_step``), the per-beat offsets of each
+    window, and the threshold.
+    """
+    T = table[table.sync_status == "ibi_matching"]
+    rows, offsets = [], {}
+    for _, r in T.iterrows():
+        t, o = per_beat_offsets(details, r.watch_record, r.reference_record)
+        if len(t) < min_beats:
+            continue
+        offsets[r.watch_record] = (t, o)
+        m = fit_line_and_step(t, o)
+        m.update(watch_record=r.watch_record, reference_record=r.reference_record, participant=r.participant,
+                 condition=r.condition, drift_se_ppm=r.drift_se_ppm)
+        rows.append(m)
+    M = pd.DataFrame(rows)
+    threshold = sp.step_test_threshold([offsets[w][0] for w in M.watch_record], n_null, seed, weight=watch_beat_weight)
+    M["is_step"] = M.bic_gain > threshold
+    return M, offsets, threshold
+
+
+def step_detection(M, offsets, threshold, sizes=(1.0, 1.5, 2.0, 3.0, 4.0, 6.0), n_trials=400, seed=5, among=None):
+    """Share of injected steps that the step test finds, by step size (ms).
+
+    Each trial takes a window without a step at random and lowers its per-beat offsets by
+    the step size from a random beat onwards (at least six beats from either end).
+    ``among`` limits the windows drawn from to the given watch records."""
+    rng = np.random.default_rng(seed)
+    free = M[~M.is_step & (M.watch_record.isin(among) if among is not None else True)].watch_record.values
+    found = {}
+    for size in sizes:
+        hits = 0
+        for _ in range(n_trials):
+            t, o = offsets[free[rng.integers(len(free))]]
+            k = rng.integers(6, len(t) - 5)
+            hits += fit_line_and_step(t, o - size * (np.arange(len(t)) >= k))["bic_gain"] > threshold
+        found[size] = hits / n_trials
+    return found
+
+
+def drift_distribution(M, core_limit=100.0):
+    """Summary of the drift rate within a window (``slope_line``, ppm) across windows.
+
+    ``core`` marks the windows without a step whose rate is within +-core_limit; ``mean`` is
+    their precision-weighted mean. ``modes`` are the local maxima of a kernel density
+    estimate of the core rates (scipy's default bandwidth), highest first, and
+    ``main_modes`` those at least a tenth as high as the highest."""
+    d, se = M.slope_line.values, M.slope_line_se.values
+    core = ~M.is_step.values & (np.abs(d) <= core_limit)
+    w = 1.0 / se[core] ** 2
+    mean = float((w * d[core]).sum() / w.sum())
+    grid = np.linspace(-core_limit, core_limit, 801)
+    dens = stats.gaussian_kde(d[core])(grid)
+    peak = np.where((dens[1:-1] > dens[:-2]) & (dens[1:-1] >= dens[2:]))[0] + 1
+    peak = peak[np.argsort(-dens[peak])]
+    modes, main_modes = grid[peak], grid[peak[dens[peak] >= 0.1 * dens[peak[0]]]]
+    by_participant = []
+    for _, g in M[core].groupby("participant"):
+        wp = 1.0 / g.slope_line_se.values ** 2
+        by_participant.append((wp * g.slope_line.values).sum() / wp.sum())
+    return dict(core=core, mean=mean, modes=modes, main_modes=main_modes, by_participant=np.array(by_participant),
+                within_2se=int((np.abs(d - mean) <= 2 * se).sum()), z_sd=float(((d[core] - mean) / se[core]).std()))
+
+
+def recording_seconds(dataset_dir, participant, record):
+    """Length of a 12-lead recording in seconds, from its header."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return wfdb.rdheader(os.path.join(dataset_dir, participant, record)).sig_len / FS_REF
+
+
+_change_across, _nearest_difference = sp.change_across, sp.nearest_difference
+
+
+def check_steps(dataset_dir, table, details, say):
+    """Steps in the per-beat offsets within a window, and what they do to the drift estimate."""
+    from report_numbers import pooled_drift
+    M, offsets, threshold = find_steps(table, details)
+    S = M[M.is_step].sort_values("bic_gain", ascending=False)
+    say("  windows tested: %d; BIC gain of the step model that 99.9%% of step-free simulated windows stay below: %.1f"
+        % (len(M), threshold))
+    say("  windows with a step: %d (expected by chance: %.1f); before exercise %d, after exercise %d; participants %d"
+        % (len(S), 0.001 * len(M), (S.condition == "pre_exercise").sum(), (S.condition == "post_exercise").sum(),
+           S.participant.nunique()))
+    say("  published flags of the step windows: reliable %d of %d"
+        % (table.set_index("watch_record").loc[S.watch_record].published_alignment_reliable.sum(), len(S)))
+    flag = table.set_index("watch_record").published_alignment_reliable
+    unreliable = M[~flag.loc[M.watch_record].values]
+    say("  windows flagged unreliable: %d, of which tested %d; with a step %d; their largest BIC gain %.1f"
+        % ((~flag).sum(), len(unreliable), unreliable.is_step.sum(), unreliable.bic_gain.max()))
+    say("  if steps were as common among them as among the %d tested windows flagged reliable, expected: %.1f"
+        % (len(M) - len(unreliable), len(unreliable) * (M.is_step.sum() - unreliable.is_step.sum()) / (len(M) - len(unreliable))))
+    found_u = step_detection(M, offsets, threshold, sizes=(2.0, 4.0, 6.0), among=set(unreliable.watch_record))
+    say("  share of injected steps that the test finds in the windows flagged unreliable: "
+        + ", ".join("%.0f ms %.0f%%" % (size, 100 * share) for size, share in found_u.items()))
+    say("  scatter of paired beats about the line, median: windows flagged unreliable %.2f ms, flagged reliable %.2f ms"
+        % (unreliable.sd_line.median(), M[flag.loc[M.watch_record].values].sd_line.median()))
+    say("  step = change in 12-lead time minus watch time; timing-point changes are across the step, within one device")
+    say("  %-27s %14s %7s %9s %12s %16s %17s %17s"
+        % ("window", "step (ms)", "at (s)", "samples", "line (ppm)", "with step (ppm)", "lead II-I (ms)", "watch down-R (ms)"))
+    waveform = []                                            # steps that come with a change in the watch waveform
+    for _, r in S.iterrows():
+        row = table.set_index("watch_record").loc[r.watch_record]
+        c0 = details["fits"][r.watch_record]["offset"]
+        tr1 = details["beats_ref"][r.reference_record]
+        tr1 = tr1[(tr1 > c0) & (tr1 < c0 + 30)]
+        tr2 = sp.rpeak_times(read_signal(dataset_dir, row.participant, r.reference_record, "II"), FS_REF)
+        lead, lead_se = _change_across(tr1, _nearest_difference(tr1, tr2), c0 + r.step_t)
+        tw1 = details["beats_watch"][r.watch_record]
+        tw2 = sp.rpeak_times(read_signal(dataset_dir, row.participant, r.watch_record), 128.0, polarity=-1)
+        watch, watch_se = _change_across(tw1, _nearest_difference(tw1, tw2), r.step_t)
+        if abs(watch) > 3 * watch_se:
+            waveform.append(r.watch_record)
+        say("  %-27s %+6.2f +- %.2f %7.1f %+9.2f %+12.0f %+9.0f +- %-3.0f %+8.2f +- %.2f %+8.2f +- %.2f"
+            % (r.watch_record, r.step_ms, r.step_se, r.step_t, r.step_ms / (1e3 / FS_REF), r.slope_line,
+               r.slope_step, r.slope_step_se, lead, lead_se, watch, watch_se))
+    by_window = table.set_index("watch_record")
+    over = np.array([(r.line[0] + r.line[1] * 30.0) - (r.coef[0] + r.coef[1] * 30.0 + r.coef[2]) for _, r in S.iterrows()])
+    in_table = by_window.loc[S.watch_record]
+    diff = (1e3 * (in_table.first_stage_offset_s.fillna(in_table.ibi_offset_s) - in_table.published_offset_s)).abs()
+    say("  in the step windows, at the window close the line fit lies %.1f to %.1f ms from the step fit (largest |difference| %.1f ms); "
+        "the single first-stage offset differs from the published offset by %.1f to %.1f ms"
+        % (over.min(), over.max(), np.abs(over).max(), diff.min(), diff.max()))
+    steep = M[M.slope_line.abs() > 100]
+    say("  line-fit slope beyond +-100 ppm: %d windows, of which %d have a step; the others have a median slope "
+        "standard error of %.0f ppm (all windows: %.0f ppm)"
+        % (len(steep), steep.is_step.sum(), steep.slope_line_se[~steep.is_step].median(), M.slope_line_se.median()))
+    T = table[table.sync_status == "ibi_matching"]
+    for name, tab in (("all IBI-synchronised windows", T), ("without the step windows", T[~T.watch_record.isin(S.watch_record)])):
+        est, se, n, _ = pooled_drift(tab, details["pairs"])
+        say("  pooled drift, %s: %.1f +- %.1f ppm (%d beats)" % (name, est, se, n))
+
+    # second stage: one offset for each part of a window with a step in the sample timeline
+    timeline = S[~S.watch_record.isin(waveform)]
+    say("  second stage, the %d windows with a step in the sample timeline: offset of each part (dataset definition, s), "
+        "published offset minus each (ms), scatter of paired beats about one line and about the step fit (ms), "
+        "12-lead samples to insert, and what is left of the step after that (ms)" % len(timeline))
+    say("  %-27s %10s %10s %11s %10s %8s %8s %8s %6s" % ("window", "before", "after", "pub-before", "pub-after", "sd line", "sd step", "samples", "left"))
+    stats2 = []
+    for _, r in timeline.iterrows():
+        row = by_window.loc[r.watch_record]
+        t, o = offsets[r.watch_record]
+        after_step = np.arange(len(t)) >= r.k
+        resid_line = o - (r.line[0] + r.line[1] * t)
+        resid_step = o - (r.coef[0] + r.coef[1] * t + r.coef[2] * after_step)
+        fit = details["fits"][r.watch_record]
+        tp, op = sp.pair_beats(details["beats_watch"][r.watch_record], details["beats_ref"][r.reference_record],
+                               window_centre_offset(fit), tol=0.05)
+        keep = np.abs(op - (fit["offset"] + fit["slope"] * tp)) <= 0.025
+        first_stage = 1e3 * (op[keep] - (fit["offset"] + fit["slope"] * tp[keep]))
+        n_samples = int(np.round(-r.step_ms / (1e3 / FS_REF)))
+        stats2.append(dict(pub_before=1e3 * (row.published_offset_s - row.ibi_offset_before_step_s),
+                           pub_after=1e3 * (row.published_offset_s - row.ibi_offset_s),
+                           sd_line=r.sd_line, sd_step=r.sd_step, n=len(t), n_after=int(after_step.sum()),
+                           within_first=int((np.abs(first_stage) <= 2).sum()), within_step=int((np.abs(resid_step) <= 2).sum()),
+                           max_line=np.abs(resid_line).max(), samples=n_samples, left=r.step_ms + n_samples * 1e3 / FS_REF))
+        z = stats2[-1]
+        say("  %-27s %10.4f %10.4f %+11.2f %+10.2f %8.2f %8.2f %8d %+6.2f"
+            % (r.watch_record, row.ibi_offset_before_step_s, row.ibi_offset_s, z["pub_before"], z["pub_after"],
+               z["sd_line"], z["sd_step"], z["samples"], z["left"]))
+    Z = pd.DataFrame(stats2)
+    say("  scatter of paired beats: about one line median %.2f ms (%.2f to %.2f); about the step fit median %.2f ms "
+        "(%.2f to %.2f); windows without a step, about their line: median %.2f ms"
+        % (Z.sd_line.median(), Z.sd_line.min(), Z.sd_line.max(), Z.sd_step.median(), Z.sd_step.min(), Z.sd_step.max(),
+           M[~M.is_step].sd_line.median()))
+    say("  beats within 2 ms of the fit: %d of %d at the first-stage offset, %d with the two offsets; largest distance of a "
+        "beat from one line: %.1f to %.1f ms" % (Z.within_first.sum(), Z.n.sum(), Z.within_step.sum(), Z.max_line.min(), Z.max_line.max()))
+    more_after = Z.n_after > Z.n - Z.n_after
+    say("  published offset minus the before-step offset: %.1f to %.1f ms; minus the after-step offset: %.1f to %.1f ms; "
+        "nearer to the part with more beats in %d of %d"
+        % (Z.pub_before.min(), Z.pub_before.max(), Z.pub_after.min(), Z.pub_after.max(),
+           ((Z.pub_after.abs() < Z.pub_before.abs()) == more_after).sum(), len(Z)))
+    say("  12-lead samples to insert at the step: %s; left of the step after that: %.2f to %.2f ms"
+        % (", ".join(str(v) for v in Z.samples), Z.left.min(), Z.left.max()))
+    corrected = dict(details["pairs"])
+    for _, r in timeline.iterrows():
+        tp, op = details["pairs"][r.watch_record]
+        corrected[r.watch_record] = (tp, op - 1e-3 * r.step_ms * (tp > r.step_t))
+    est, se, n, _ = pooled_drift(T, corrected)
+    say("  pooled drift with those steps taken out of the per-beat offsets: %.1f +- %.1f ppm (%d beats)" % (est, se, n))
+
+    # how often steps occur
+    say("  steps with a change of more than 3 standard errors in the watch's own timing point (put down to the watch "
+        "waveform, not counted below): %s" % (", ".join(waveform) if waveform else "none"))
+    searchable = float(sum(t[-6] - t[5] for t, _o in offsets.values()))
+    n = len(timeline)
+    lo, hi = stats.chi2.ppf(0.025, 2 * n) / 2, stats.chi2.ppf(0.975, 2 * n + 2) / 2
+    say("  time in which the test can place a step (six beats clear of each end of a window): %.0f s in %d windows"
+        % (searchable, len(M)))
+    say("  steps in the sample timeline: %d, one per %.0f min of that time (95%% interval one per %.0f to %.0f min); "
+        "recordings with a step %d of %d, with two or more %d"
+        % (n, searchable / n / 60, searchable / hi / 60, searchable / lo / 60, timeline.reference_record.nunique(),
+           M.reference_record.nunique(), (timeline.reference_record.value_counts() > 1).sum()))
+    say("  net size of those steps: %.1f ms, %.1f ppm of that time"
+        % (timeline.step_ms.sum(), 1e3 * timeline.step_ms.sum() / searchable))
+    found = step_detection(M, offsets, threshold)
+    say("  share of injected steps that the test finds, by size: "
+        + ", ".join("%.1f ms %.0f%%" % (size, 100 * share) for size, share in found.items()))
+    recordings = table.drop_duplicates("reference_record")
+    total = sum(recording_seconds(dataset_dir, r.participant, r.reference_record) for _, r in recordings.iterrows())
+    say("  12-lead recording time: %.0f s, of which the test can place a step in %.0f%%; at the same rate throughout, "
+        "steps in all: %.0f (95%% interval %.0f to %.0f)"
+        % (total, 100 * searchable / total, n * total / searchable, lo * total / searchable, hi * total / searchable))
+
+    # distribution of the drift rate across windows
+    D = drift_distribution(M)
+    d, se = M.slope_line, M.slope_line_se
+    say("  drift rate within a window (slope of a line through that window's per-beat offsets), %d windows: "
+        "median %.1f ppm, interquartile range %.1f to %.1f, 5th to 95th percentile %.0f to %.0f, range %.0f to %.0f"
+        % (len(M), d.median(), d.quantile(0.25), d.quantile(0.75), d.quantile(0.05), d.quantile(0.95), d.min(), d.max()))
+    say("  standard error of that rate: median %.1f ppm, interquartile range %.1f to %.1f"
+        % (se.median(), se.quantile(0.25), se.quantile(0.75)))
+    say("  windows without a step and within +-100 ppm: %d; precision-weighted mean %.1f ppm" % (D["core"].sum(), D["mean"]))
+    say("  a kernel density estimate of their rates has %d mode%s at least a tenth as high as its peak, the highest "
+        "at %.0f ppm, and %d smaller bump%s in the tails"
+        % (len(D["main_modes"]), "" if len(D["main_modes"]) == 1 else "s", D["modes"][0],
+           len(D["modes"]) - len(D["main_modes"]), "" if len(D["modes"]) - len(D["main_modes"]) == 1 else "s"))
+    say("  windows within two standard errors of that mean: %d of %d; SD of (rate - mean) / standard error in the "
+        "%d windows: %.2f" % (D["within_2se"], len(M), D["core"].sum(), D["z_sd"]))
+    bp = D["by_participant"]
+    say("  precision-weighted mean by participant (%d participants): %.1f to %.1f ppm, median %.1f, SD %.1f"
+        % (len(bp), bp.min(), bp.max(), np.median(bp), bp.std(ddof=1)))
+
+
+# --------------------------------------------------------------------------------------
+# Rate across the windows of a recording, from the clock stamps
+
+def clock_rate(table, n_boot=4000, seed=7, step_range=2.0):
+    """Rate of the 12-lead timeline against the watch's clock stamps, across windows.
+
+    Each watch window is a separate recording, so successive windows are tied to each other
+    only by their clock stamps (1 s resolution). Within a recording the clock gap (offset
+    minus clock-stamp offset) is regressed on the offset, with one common rate and one
+    intercept per recording. Recordings whose clock gap spans ``step_range`` seconds or
+    more (a clock step) are left out. The standard error is a bootstrap over recordings.
+    """
+    T = table[table.sync_status == "ibi_matching"]
+    spread = T.groupby("reference_record").clock_gap_s.agg(np.ptp)
+    stepped = list(spread.index[spread >= step_range])
+    T = T[~T.reference_record.isin(stepped)]
+    x = (T.ibi_offset_s - T.groupby("reference_record").ibi_offset_s.transform("mean")).values
+    y = (T.clock_gap_s - T.groupby("reference_record").clock_gap_s.transform("mean")).values
+    rate = (x * y).sum() / (x * x).sum()
+    rng = np.random.default_rng(seed)
+    refs = T.reference_record.unique()
+    rows = {r: np.where(T.reference_record.values == r)[0] for r in refs}
+    boot = []
+    for _ in range(n_boot):
+        pick = np.concatenate([rows[r] for r in rng.choice(refs, len(refs))])
+        boot.append((x[pick] * y[pick]).sum() / (x[pick] ** 2).sum())
+    # the same windows with a known rate and a stamp error uniform over one second
+    sim = []
+    for _ in range(300):
+        u = rng.uniform(0, 1, len(x))
+        u = u - pd.Series(u).groupby(T.reference_record.values).transform("mean").values
+        sim.append((x * u).sum() / (x * x).sum())
+    by_condition = {}
+    for cond in ("pre_exercise", "post_exercise"):
+        m = (T.condition == cond).values
+        by_condition[cond] = 1e6 * (x[m] * y[m]).sum() / (x[m] ** 2).sum()
+    return dict(rate=1e6 * rate, se=1e6 * np.std(boot), interval=1e6 * np.percentile(boot, [2.5, 97.5]),
+                recordings=len(refs), windows=len(T), stepped=stepped, spread=spread.drop(stepped),
+                span=T.groupby("reference_record").ibi_offset_s.agg(np.ptp), residual_sd=float((y - rate * x).std()),
+                stamp_only_sd=1e6 * np.std(sim), by_condition=by_condition)
+
+
+def check_clock_rate(table, say):
+    """Rate across the windows of a recording, which rests on the 1 s clock stamps."""
+    R = clock_rate(table)
+    say("  recordings left out because the clock gap spans 2 s or more (a clock step): %s" % ", ".join(R["stepped"]))
+    say("  recordings used: %d (%d windows); time from first to last window: median %.0f s (%.0f to %.0f)"
+        % (R["recordings"], R["windows"], R["span"].median(), R["span"].min(), R["span"].max()))
+    say("  spread of the clock gap within a recording: median %.2f s, largest %.2f s; more than 1 s in %d recordings"
+        % (R["spread"].median(), R["spread"].max(), (R["spread"] > 1).sum()))
+    say("  rate of the 12-lead timeline against the watch's clock stamps: %+.0f +- %.0f ppm (95%% interval %.0f to %.0f); "
+        "before exercise %+.0f, after exercise %+.0f"
+        % (R["rate"], R["se"], R["interval"][0], R["interval"][1], R["by_condition"]["pre_exercise"],
+           R["by_condition"]["post_exercise"]))
+    say("  SD about that rate: %.2f s (a stamp error uniform over 1 s gives 0.29 s); SD of the rate estimate from such "
+        "a stamp error alone: %.0f ppm" % (R["residual_sd"], R["stamp_only_sd"]))
+
+
+# --------------------------------------------------------------------------------------
+# Timing error of a watch beat against its time in the window
+
+def start_noise_model(t, fast, fast_tau, slow, slow_tau):
+    """Relative SD of a beat's timing error at time t (s) into the window."""
+    return np.sqrt(1 + fast * np.exp(-t / fast_tau) + slow * np.exp(-t / slow_tau))
+
+
+def cut_control(dataset_dir, table, details, fs=128.0):
+    """Beat times of 12-lead segments processed alone, against the whole recording.
+
+    Lead I of each 12-lead recording is resampled to ``fs``. A 30 s segment is cut at the
+    position of each IBI-synchronised window and its beats are timed exactly as a watch
+    window's are. Returns, for every beat of a cut that has a beat of the whole recording
+    within 50 ms, its time in the cut (s) and the difference between the two times (ms).
+    """
+    from scipy import signal
+    t_in, diff = [], []
+    T = table[table.sync_status == "ibi_matching"]
+    for ref, g in T.groupby("reference_record", sort=True):
+        x = signal.resample_poly(read_signal(dataset_dir, g.participant.iloc[0], ref, REFERENCE_LEAD), 32, 125)
+        whole = sp.rpeak_times(x, fs)
+        for w in g.watch_record:
+            start = int(round(details["fits"][w]["offset"] * fs))
+            if start < 0 or start + int(WINDOW_S * fs) > len(x):
+                continue
+            cut = sp.rpeak_times(x[start:start + int(WINDOW_S * fs)], fs) + start / fs
+            d = _nearest_difference(cut, whole)
+            ok = np.abs(d) < 50
+            t_in.append(cut[ok] - start / fs)
+            diff.append(-d[ok])
+    return np.concatenate(t_in), np.concatenate(diff)
+
+
+def check_window_start(dataset_dir, table, details, say):
+    """How the timing error of a watch beat depends on how far into the window it falls,
+    and the weights that follow from it (run_alignment.watch_beat_weight)."""
+    from scipy import optimize
+    import run_alignment as ra
+    t_all, res_all, z_all = [], [], []
+    for r in table[table.sync_status == "ibi_matching"].itertuples():
+        t, o = per_beat_offsets(details, r.watch_record, r.reference_record)
+        if len(t) < 16:
+            continue
+        m = fit_line_and_step(t, o)
+        step = details["steps"].get(r.watch_record)
+        if step is not None and step["kind"] == "timeline":
+            res = o - (m["coef"][0] + m["coef"][1] * t + m["coef"][2] * (np.arange(len(t)) >= m["k"]))
+        else:
+            res = o - (m["line"][0] + m["line"][1] * t)
+        mid = (t > 8) & (t < 22)
+        if mid.sum() < 5:
+            continue
+        scale = 1.4826 * np.median(np.abs(res[mid] - np.median(res[mid])))
+        keep = np.abs(res) <= 10
+        t_all.append(t[keep])
+        res_all.append(res[keep])
+        z_all.append(res[keep] / scale)
+    t, res, z = map(np.concatenate, (t_all, res_all, z_all))
+    v_ref = (z[(t > 8) & (t < 22)] ** 2).mean()
+    say("  paired beats within 10 ms of their window's fit: %d in %d windows. Relative SD is the root mean square of a "
+        "beat's residual, scaled by its window's robust SD at 8 to 22 s, relative to beats at 8 to 22 s" % (len(t), len(t_all)))
+    say("  %-16s %6s %10s %12s %8s" % ("time in window", "beats", "mean (ms)", "relative SD", "weight"))
+    edges = [0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2, 3, 4, 6, 8, 15, 22, 28, 29, 29.85]
+    mids, rel, counts = [], [], []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        k = (t >= lo) & (t < hi)
+        mids.append(t[k].mean())
+        rel.append(np.sqrt((z[k] ** 2).mean() / v_ref))
+        counts.append(k.sum())
+        say("  %5.2f to %5.2f s %6d %+10.2f %12.2f %8.2f"
+            % (lo, hi, k.sum(), res[k].mean(), rel[-1], float(watch_beat_weight(t[k].mean()))))
+    mids, rel, counts = map(np.array, (mids, rel, counts))
+    first = mids < 15
+    p, _ = optimize.curve_fit(start_noise_model, mids[first], rel[first], p0=[30, 0.2, 1, 3],
+                              sigma=1 / np.sqrt(counts[first]), bounds=([0, 0.02, 0, 0.5], [1e5, 1, 20, 30]))
+    say("  relative variance fitted to the bins before 15 s: 1 + %.0f exp(-t / %.2f s) + %.2f exp(-t / %.1f s); the weights "
+        "use 1 + %.0f exp(-t / %.2f s) + %.1f exp(-t / %.1f s)"
+        % (p[0], p[1], p[2], p[3], ra.START_FAST, ra.START_FAST_TAU, ra.START_SLOW, ra.START_SLOW_TAU))
+    by_window = table.set_index("watch_record")
+    firsts = [details["beats_watch"][w].min() for w in by_window.index[by_window.sync_status == "ibi_matching"]]
+    say("  earliest watch beat in any window: %.2f s; windows with a watch beat in the first second: %d of %d"
+        % (min(firsts), sum(f < 1 for f in firsts), len(firsts)))
+    tc, dc = cut_control(dataset_dir, table, details)
+    edge = np.minimum(tc, WINDOW_S - tc)
+    say("  control: 12-lead lead I at 128 Hz, cut to 30 s at each window's position and processed alone; beat time minus "
+        "the time from processing the whole recording, by distance from the nearer end of the cut (%d beats):" % len(tc))
+    for lo, hi in ((0.15, 0.3), (0.3, 0.5), (0.5, 1.0), (1.0, 2.0), (2.0, 15.0)):
+        k = (edge >= lo) & (edge < hi)
+        say("    %.2f to %.2f s: %5d beats, SD %.3f ms, largest %.2f ms" % (lo, hi, k.sum(), dc[k].std(), np.abs(dc[k]).max()))
+
+
+# --------------------------------------------------------------------------------------
+# Changes of several seconds, and interruptions of the 12-lead signal
+
+def _runs(mask, min_len):
+    """(start, end) index pairs of the runs of True in mask that are at least min_len long."""
+    d = np.diff(np.r_[0, mask.astype(int), 0])
+    a, b = np.where(d == 1)[0], np.where(d == -1)[0]
+    return [(i, j) for i, j in zip(a, b) if j - i >= min_len]
+
+
+def check_interruptions(dataset_dir, table, details, say, leads=("I", "II", "V1", "V2", "V3", "V4", "V5", "V6")):
+    """Changes of the clock gap of 2 s or more between consecutive windows, and interruptions
+    of the 12-lead signal: a transient (two or more leads further than 5 mV from their
+    median) or a flat stretch (six or more of the eight leads unchanged for 0.4 s)."""
+    say("  changes of the clock gap of 2 s or more between consecutive windows of a recording:")
+    for ref, g in table.groupby("reference_record", sort=True):
+        g = g.sort_values("ibi_offset_s")
+        change = np.diff(g.clock_gap_s.values)
+        for j in np.where(np.abs(change) >= 2)[0]:
+            a, b = g.iloc[j], g.iloc[j + 1]
+            tr = details["beats_ref"][ref]
+            rr = np.diff(tr)
+            rel = rr / pd.Series(rr).rolling(11, center=True, min_periods=5).median().values
+            m = (tr[1:] > a.ibi_offset_s + WINDOW_S) & (tr[1:] < b.ibi_offset_s)
+            say("    %s: %+.2f s between %s and %s; 12-lead beat intervals between the two windows: %d, "
+                "%.2f to %.2f times the local median"
+                % (ref, change[j], a.watch_record, b.watch_record, m.sum(), rel[m].min(), rel[m].max()))
+    say("  spread of the clock gap in the recordings without such a change: largest %.2f s"
+        % max(np.ptp(g.clock_gap_s) for _, g in table.groupby("reference_record")
+              if np.abs(np.diff(g.sort_values("ibi_offset_s").clock_gap_s)).max() < 2))
+    say("  interruptions of the 12-lead signal (start and end in s; position; longest stretch without a beat; change of the "
+        "clock gap from the last window that starts before it to the first that starts after it; change of the offset "
+        "across it inside a window):")
+    for ref, g in table.groupby("reference_record", sort=True):
+        g = g.sort_values("ibi_offset_s")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            rec = wfdb.rdrecord(os.path.join(dataset_dir, g.participant.iloc[0], ref))
+        X = rec.p_signal[:, [rec.sig_name.index(lead) for lead in leads]]
+        t = (np.arange(len(X)) + 1) / FS_REF
+        marks = [(t[a], t[b - 1], "transient") for a, b in _runs((np.abs(X - np.median(X, axis=0)) > 5.0).sum(1) >= 2, 1)]
+        marks += [(t[a], t[b - 1], "flat") for a, b in _runs((np.diff(X, axis=0) == 0).sum(1) >= 6, int(0.4 * FS_REF))]
+        groups = []
+        for a, b, kind in sorted(marks):                       # marks closer than 5 s are one interruption
+            if groups and a - groups[-1][1] < 5:
+                groups[-1][1] = max(groups[-1][1], b)
+                groups[-1][2].add(kind)
+            else:
+                groups.append([a, b, {kind}])
+        tr = details["beats_ref"][ref]
+        for a, b, kinds in groups:
+            inside = g[(g.ibi_offset_s < b) & (g.ibi_offset_s + WINDOW_S > a)]
+            before, after = g[g.ibi_offset_s <= a], g[g.ibi_offset_s >= b]
+            where = ("inside " + inside.watch_record.iloc[0] if len(inside)
+                     else "before the first window" if not len(before) else "between windows")
+            i = np.searchsorted(tr, a)
+            pause = tr[min(np.searchsorted(tr, b), len(tr) - 1)] - tr[max(i - 1, 0)]
+            gap = "%+.2f s" % (after.clock_gap_s.iloc[0] - before.clock_gap_s.iloc[-1]) if len(before) and len(after) else "n/a"
+            across = "n/a"
+            if len(inside) and details["fits"][inside.watch_record.iloc[0]] is not None:
+                w = inside.watch_record.iloc[0]
+                fit = details["fits"][w]
+                tp, op = sp.pair_beats(details["beats_watch"][w], tr, window_centre_offset(fit), tol=0.05)
+                o = 1e3 * (op - np.median(op))
+                pre, post = o[tp < a - fit["offset"]], o[tp > b - fit["offset"]]
+                if len(pre) >= 3 and len(post) >= 3:
+                    pre, post = pre[np.abs(pre - np.median(pre)) < 15], post[np.abs(post - np.median(post)) < 15]
+                    across = "%+.2f +- %.2f ms" % (post.mean() - pre.mean(),
+                                                    np.sqrt(post.var(ddof=1) / len(post) + pre.var(ddof=1) / len(pre)))
+            say("    %s: %.2f to %.2f s (%s); %s; %.1f s without a beat; clock gap %s; offset across it %s"
+                % (ref, a, b, " and ".join(sorted(kinds)), where, pause, gap, across))
+
+
 def main(dataset_dir, out_txt, only):
     buf = io.StringIO()
 
@@ -209,7 +691,11 @@ def main(dataset_dir, out_txt, only):
         degraded="GAP-TOLERANT FALLBACK ON DEGRADED COPIES",
         leave_one_out="GAP-TOLERANT FALLBACK, LEAVE-ONE-OUT",
         leads="REFERENCE LEAD",
-        fiducial="TIMING POINT")
+        fiducial="TIMING POINT",
+        steps="STEPS WITHIN A WINDOW",
+        clock_rate="RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS",
+        interruptions="CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL",
+        window_start="TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW")
     for name in only:
         t0 = time.time()
         say(titles[name])
@@ -223,6 +709,14 @@ def main(dataset_dir, out_txt, only):
             check_leads(dataset_dir, table, say)
         elif name == "fiducial":
             check_fiducial(dataset_dir, table, say)
+        elif name == "steps":
+            check_steps(dataset_dir, table, details, say)
+        elif name == "clock_rate":
+            check_clock_rate(table, say)
+        elif name == "interruptions":
+            check_interruptions(dataset_dir, table, details, say)
+        elif name == "window_start":
+            check_window_start(dataset_dir, table, details, say)
         print("  (%.0f s)" % (time.time() - t0), flush=True)
         say()
 
