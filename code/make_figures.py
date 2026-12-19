@@ -9,8 +9,9 @@ The default output folder is ../report/figures. Takes about one minute.
 
     fig1_peak_refinement.png   three watch R-peaks at 128 Hz, with the parabola that refines
                                each peak time, and the 12-lead signal for comparison
-    fig2_summary.png           agreement with the published offsets, mean offset by time in
-                               the window, and the gap between the two device clocks
+    fig2_summary.png           agreement with the published offsets (histogram and cumulative
+                               distribution), mean offset by time in the window, and the gap
+                               between the two device clocks
     fig3_overlay.png           watch signal and 12-lead lead I overlaid for one window, at
                                the published offset and at the IBI offset
     fig4_steps.png             per-beat offsets of the six windows where a step fits best
@@ -139,7 +140,7 @@ def figure_refinement(dataset_dir, table, details, window=REFINEMENT_WINDOW, shi
 
 
 def figure_summary(table, details):
-    """Figure 2: three panels."""
+    """Figure 2: four panels."""
     ibi = table.sync_status == "ibi_matching"
     T = table[ibi]
     diff = table.ibi_minus_published_ms[ibi & table.published_alignment_reliable]
@@ -151,7 +152,8 @@ def figure_summary(table, details):
     mid = 0.5 * (bins.from_s + bins.to_s).values
     est, se, _, _ = pooled_drift(T, pairs)
 
-    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.7), constrained_layout=True)
+    fig, axs = plt.subplots(2, 2, figsize=(7.2, 5.4), constrained_layout=True)
+    axs = axs.ravel()
 
     ax = axs[0]
     ax.hist(diff, bins=np.arange(-6, 6.01, 0.25), color=BLUE, alpha=0.9)
@@ -162,7 +164,31 @@ def figure_summary(table, details):
     ax.annotate("%d windows\nSD %.2f ms" % (len(diff), diff.std()), xy=(0.97, 0.95), xycoords="axes fraction",
                 ha="right", va="top", fontsize=8, color="#333333")
 
+    # cumulative distribution of the absolute difference: the share of windows in which the two
+    # offsets agree to within the value on the x axis
     ax = axs[1]
+    size = np.sort(np.abs(diff.values))
+    share = 100.0 * np.arange(1, len(size) + 1) / len(size)
+    lowest = 0.01
+    ax.step(np.r_[lowest, np.maximum(size, lowest)], np.r_[100.0 * (size < lowest).mean(), share], where="post",
+            color=BLUE, lw=1.2)
+    for limit, above in ((1.0, False), (2.0, True)):          # each label sits on its own guide line
+        within = 100.0 * (size <= limit).mean()
+        ax.plot([limit, limit], [0, within], color=GREY, lw=0.6, ls=":")
+        ax.plot([lowest, limit], [within, within], color=GREY, lw=0.6, ls=":")
+        ax.text(0.013, within + (1.5 if above else -1.5), "%.1f%% within %g ms" % (within, limit), fontsize=8,
+                color="#333333", va="bottom" if above else "top")
+    ax.set_xscale("log")
+    ax.set_xlim(lowest, 10)
+    ax.set_xticks([0.01, 0.1, 1, 10])
+    ax.set_xticklabels(["0.01", "0.1", "1", "10"])
+    ax.set_ylim(0, 108)
+    ax.set_yticks([0, 20, 40, 60, 80, 100])
+    ax.set_xlabel("Absolute difference from published offset (ms)")
+    ax.set_ylabel("Windows (%)")
+    ax.set_title("Cumulative distribution of the difference")
+
+    ax = axs[2]
     ax.axhline(0, color="#BBBBBB", lw=0.6, zorder=0)
     err = np.vstack([bins.mean_ms - bins.lo_ms, bins.hi_ms - bins.mean_ms])
     ax.errorbar(mid[1:], bins.mean_ms[1:], yerr=err[:, 1:], fmt="o", ms=3.5, color=BLUE, elinewidth=0.9, capsize=0)
@@ -175,14 +201,14 @@ def figure_summary(table, details):
     ax.annotate("pooled slope\n%.1f \u00b1 %.1f ppm" % (est, se), xy=(22, est * 1e-3 * (22 - t_zero)), xytext=(13.5, 0.28),
                 fontsize=8, color="#333333", va="center", arrowprops=dict(arrowstyle="-", color=GREY, lw=0.6))
     ax.set_xlabel("Time in watch window (s)")
-    ax.set_ylabel("Mean offset about window mean (ms)")
+    ax.set_ylabel("Mean offset about\nwindow mean (ms)")
     ax.set_title("Mean offset by time in window")
     ax.set_ylim(-0.75, 0.38)
     ax.set_yticks([-0.6, -0.4, -0.2, 0, 0.2])
     ax.set_xlim(-1, 31)
     ax.set_xticks([0, 10, 20, 30])
 
-    ax = axs[2]
+    ax = axs[3]
     number = T.participant.str[1:].astype(int)
     for cond, colour, marker, dx, label in (("pre_exercise", BLUE, "o", -0.2, "before exercise"),
                                             ("post_exercise", ORANGE, "^", 0.2, "after exercise")):
@@ -196,7 +222,7 @@ def figure_summary(table, details):
     ax.set_xlim(0, 33)
     ax.legend(loc="upper left", handletextpad=0.2)
 
-    for a, letter in zip(axs, "abc"):
+    for a, letter in zip(axs, "abcd"):
         panel_letter(a, letter)
     return fig
 

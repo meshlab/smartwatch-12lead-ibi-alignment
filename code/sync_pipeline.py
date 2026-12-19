@@ -68,8 +68,12 @@ def lead_polarity(x, fs):
     return -1 if -lo > hi else 1
 
 
-def rpeak_times(x, fs, polarity=1, fs_work=None, edge=0.15, interp=True, stamp="end"):
+def rpeak_times(x, fs, polarity=1, fs_work=None, edge=0.15, interp=True, stamp="end", reject=True):
     """Beat (R-peak) times of a signal, in seconds, refined to sub-sample precision.
+
+    Each detection is moved to the highest sample within 40 ms. A detection is rejected if
+    that sample is not a local maximum, i.e., if the signal is still rising at the edge of
+    the search, because the detection is then not on a peak (``reject=False`` keeps it).
 
     Parameters
     ----------
@@ -88,6 +92,9 @@ def rpeak_times(x, fs, polarity=1, fs_work=None, edge=0.15, interp=True, stamp="
     stamp : {"end", "start"}
         "end" puts sample k at (k + 1) / fs, the close of its sampling interval.
         "start" puts it at k / fs.
+    reject : bool
+        Reject a detection whose highest sample within 40 ms is not a local maximum. False
+        keeps it at that sample; it is used only to count the rejected detections.
     """
     x = np.asarray(x, float)
     shift = (1.0 / fs) if stamp == "end" else 0.0
@@ -111,9 +118,13 @@ def rpeak_times(x, fs, polarity=1, fs_work=None, edge=0.15, interp=True, stamp="
         i = a + int(np.argmax(y[a:b]))
         if i <= 0 or i >= len(y) - 1:
             continue
+        if reject and (y[i] < y[i - 1] or y[i] < y[i + 1]):
+            # The highest sample of the search lies at its edge and the signal is still rising
+            # beyond it, so the detection is not on a peak. Such detections are rejected.
+            continue
         den = y[i - 1] - 2 * y[i] + y[i + 1]
         d = 0.5 * (y[i - 1] - y[i + 1]) / den if (interp and den != 0) else 0.0
-        times.append((i + float(np.clip(d, -1, 1))) / fs + shift)
+        times.append((i + float(np.clip(d, -0.5, 0.5))) / fs + shift)   # |d| <= 0.5 at a true maximum
     t = np.unique(np.round(times, 6))
     return t[(t > edge) & (t < len(y) / fs - edge)]
 

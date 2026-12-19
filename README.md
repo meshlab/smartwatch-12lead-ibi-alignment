@@ -17,32 +17,32 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 ## Findings
 
 - **The published alignment is confirmed.** IBI matching synchronised all 601 windows flagged
-  reliable, each within 6.1 ms of the published offset (mean difference 0.02 ms, SD 0.75 ms).
-- **IBI matching synchronises more windows.** It synchronised 643 of the 647 windows, 42 more
-  than the 601 flagged reliable. A gap-tolerant fallback located the other four.
+  reliable, each within 6.1 ms of the published offset (mean difference 0.04 ms, SD 0.72 ms).
+- **IBI matching synchronises more windows.** It synchronised 642 of the 647 windows, 41 more
+  than the 601 flagged reliable. A gap-tolerant fallback located the other five.
 - **Six signal-derived published offsets differ** from the offset found here by one or more beat
   intervals (0.48 to 5.3 s). All six are flagged unreliable in the published table.
-- **Drift within a window is negligible:** -6.0 ± 1.9 ppm, about 0.18 ms over 30 s, once the
+- **Drift within a window is negligible:** -5.9 ± 1.8 ppm, about 0.18 ms over 30 s, once the
   steps below are corrected (-9.1 ± 2.1 ppm before). The window-by-window rates have one mode,
   with a median of -5.1 ppm.
 - **Twelve windows show a step of 2 to 10 ms in the offset partway through the window.** Eleven
   of the steps are consistent with a few samples lost from the 12-lead recording or a few extra
   samples in the watch stream. Such steps were found about once per 20 minutes of signal in
   which the test could place one. All twelve windows are flagged reliable in the published
-  table, and none of the 42 windows flagged unreliable that could be tested has a step.
+  table, and none of the 41 windows flagged unreliable that could be tested has a step.
 - **A second stage gives those eleven windows two offsets,** one for each side of the step. The
   scatter of paired beats then falls from a median of 1.04 ms to 0.39 ms, in line with windows
   without a step. The results table and the report use these offsets.
 - **Watch beats in the first second of a window are timed less well,** by a factor of up to
   about 7 in SD at 0.3 to 0.4 s. Beats are weighted by their time in the window in every fit.
-  The drift estimate does not depend on those beats: it is -6.1, -6.0 and -6.3 ppm with the first
+  The drift estimate does not depend on those beats: it is -6.1, -6.0 and -6.2 ppm with the first
   1, 2 and 4 s of each window left out.
   A common correction of the mean error (about -1.5 ms at 0.3 to 0.4 s) was tested and not
   applied: it removes the bias but very little of the scatter.
 - **The 12-lead signal is interrupted in two recordings.** P05 after exercise lost 4.9 s at
   264.5 s. P18 after exercise is flat from 194.3 to 196.7 s but lost no time.
 - **Between windows, only the 1 s clock stamps tie the two devices together.** They give a rate
-  of +192 ± 91 ppm for the 12-lead recording against the watch's clock, and cannot show a step
+  of +187 ± 91 ppm for the 12-lead recording against the watch's clock, and cannot show a step
   of a few milliseconds between windows.
 - **The device clocks alone are not enough.** The gap between the two clocks ranged from -3.4 to
   75 s by recording, and stepped by several seconds partway through two recordings.
@@ -57,9 +57,16 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 | `code/checks.py` | Controls and robustness checks on the real data |
 | `code/control_synthetic.py` | Control on simulated data with known offsets (needs no dataset) |
 | `code/make_figures.py` | Draws the five figures of the report |
+| `code/traceability.py` | Maps each result in the report to its script and to the heading it is printed under; checks the map and writes the report's appendix (needs no dataset) |
 | `results/ibi_vs_published_alignment.csv` | One row per watch window (647 rows) |
 | `results/*.txt` | Output of `report_numbers.py`, `checks.py` and `control_synthetic.py` |
+| `results/traceability.csv` | One row per result in the report: where it is in the report, the script, and the heading or file in the output |
 | `report/` | The report: LaTeX source (`report.tex`), BibTeX references (`references.bib`), PDF and the five figures (`figures/`) |
+
+Every number, check and control quoted in the report is printed into `results/` by
+`report_numbers.py`, `checks.py` or `control_synthetic.py`. `checks.py` also verifies the dataset's
+files against its published SHA-256 checksums. Appendix A of the report, and
+`results/traceability.csv`, list the script and the output heading for each result.
 
 ## Running it
 
@@ -77,9 +84,10 @@ python code/report_numbers.py    /path/to/dataset    # numbers in the report, ab
 python code/make_figures.py      /path/to/dataset    # figures, about 1 minute
 python code/checks.py            /path/to/dataset    # controls and checks, about 9 minutes
 python code/control_synthetic.py                     # simulated-data control, about 2 minutes
+python code/traceability.py                          # checks the map of results to scripts, writes the appendix table
 ```
 
-`run_alignment.py` should print 643 windows as `ibi_matching` and 4 as `neighbour_refined`.
+`run_alignment.py` should print 642 windows as `ibi_matching` and 5 as `neighbour_refined`.
 
 The files here were produced with Python 3.13.18, numpy 2.5.3, pandas 3.0.5, scipy 1.18.1,
 scikit-learn 1.9.1, neurokit2 0.2.12, wfdb 6.3.0 and matplotlib 3.11.2.
@@ -95,8 +103,10 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 
 1. Both signals are filtered at 0.5 to 40 Hz with a 50 Hz notch. R-peaks are detected with the
    NeuroKit2 default method at each signal's own rate (watch 128 Hz, 12-lead lead I 500 Hz) and
-   refined with a three-point parabola (Figure 1 of the report). With whole-sample watch times
-   instead, the scatter of paired beats would be 2.09 ms, against 0.45 ms.
+   refined with a three-point parabola (Figure 1 of the report). A detection is rejected if the
+   largest sample within 40 ms of it is not a local maximum, because it is then not on a peak
+   (65 of 25,869 watch detections and 44 of 48,124 12-lead detections). With whole-sample watch
+   times instead, the scatter of paired beats would be 2.09 ms, against 0.45 ms.
    The refined time depends only slightly on where the peak falls within the sample period
    (amplitude 0.13 ms for the watch, 0.02 ms for the 12-lead signal). The fit treats each sample
    as an instantaneous value at its timestamp; if a device instead averages over the preceding
@@ -133,7 +143,9 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
    gets two offsets:
    `ibi_offset_s` is the offset of the part after the step, which holds at the window close,
    and `ibi_offset_before_step_s` is the offset of the part before it. The single offset of
-   the first stage is kept as `first_stage_offset_s`.
+   the first stage is kept as `first_stage_offset_s`. The published alignment has one offset
+   per window, so in these windows it is compared with the offset of the part that holds more
+   of the paired beats (`compared_part`).
 
 ## Columns of `ibi_vs_published_alignment.csv`
 
@@ -146,7 +158,7 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 | `sync_status` | `ibi_matching`: accepted by IBI matching. `neighbour_refined`: no IBI solution, located by the gap-tolerant fallback. `within_one_beat`: located by the fallback, but an alignment one beat away pairs nearly as many beats. `not_synchronised`: none of these. The last two do not occur in this table |
 | `ibi_offset_s` | Offset from this analysis, with the same definition as `offset_s`: seconds from the first sample of the 12-lead record to the first sample of the window. Taken from the fitted line at the end of the window. In a window with a `timeline` step it is the offset of the part after the step |
 | `ibi_offset_end_of_sample_s` | The same alignment with each sample stamped at the end of its sampling interval. Equals `ibi_offset_s` plus 1/500 s minus 1/128 s |
-| `ibi_minus_published_ms` | `ibi_offset_s` minus `published_offset_s`, in milliseconds |
+| `ibi_minus_published_ms` | `ibi_offset_s` minus `published_offset_s`, in milliseconds. In a window with a `timeline` step, the offset of the part named in `compared_part` minus `published_offset_s` |
 | `drift_ppm`, `drift_se_ppm` | Slope of the fitted line and its standard error: change in offset per unit of watch time, in parts per million. In a window with a `timeline` step, the slope on either side of the step |
 | `ibi_run_length` | Length of the IBI runs that gave the solution: 20, 10 or 6 |
 | `runs_agreeing` | Number of IBI runs that agreed on the offset within 10 ms |
@@ -165,6 +177,8 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 | `step_ms`, `step_se_ms` | Size of the step (12-lead time minus watch time, after the step minus before it) and its standard error |
 | `ibi_offset_before_step_s` | For a `timeline` step: offset of the part of the window before the step, defined as `ibi_offset_s` is. `ibi_offset_s` is then the offset of the part after the step, and the two differ by `step_ms` |
 | `first_stage_offset_s` | For a `timeline` step: the single offset that the first stage gave the window |
+| `beats_before_step`, `beats_after_step` | For a `timeline` step: number of paired beats in the part of the window before the step and in the part after it |
+| `compared_part` | For a `timeline` step: the part whose offset is compared with the published offset in `ibi_minus_published_ms`. `before` or `after`, whichever holds more paired beats; `after` if they hold the same number |
 
 ## Limits
 
@@ -172,7 +186,7 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 - Beats are timed on the R-peak in both signals, as in the published alignment. Timing another
   deflection, or another 12-lead lead, shifts offsets by a few milliseconds to tens of
   milliseconds.
-- The four windows located by the fallback rest on a neighbour prediction and on 12 to 26
+- The five windows located by the fallback rest on a neighbour prediction and on 12 to 26
   paired beats each. The fallback's acceptance rule was tested on randomly degraded copies of
   windows with a known offset (`code/checks.py`); real artefacts may be more structured.
 - The cause of the millisecond steps is not known. The second stage corrects their effect on the

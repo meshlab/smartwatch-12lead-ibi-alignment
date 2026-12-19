@@ -20,7 +20,9 @@ A second stage then tests every IBI-synchronised window for a step in the offset
 through it (sync_pipeline.fit_line_and_step). A window with a step in the sample timeline
 gets two offsets: ibi_offset_s becomes the offset of the part after the step, which is the
 one that holds at the window close, and ibi_offset_before_step_s is the offset of the part
-before it. The single offset of the first stage is kept as first_stage_offset_s.
+before it. The single offset of the first stage is kept as first_stage_offset_s. The published
+alignment has one offset per window, so in such a window it is compared with the offset of the
+part that holds more of the paired beats (compared_part; ibi_minus_published_ms).
 """
 import os
 import sys
@@ -52,9 +54,9 @@ COLUMNS = [
     "neighbour_next_best", "neighbour_best_decoy",
     # second stage: filled only for windows with a step
     "step_kind", "step_time_s", "step_ms", "step_se_ms", "ibi_offset_before_step_s",
-    "first_stage_offset_s",
+    "first_stage_offset_s", "beats_before_step", "beats_after_step", "compared_part",
 ]
-STEP_COLUMNS = COLUMNS[-6:]
+STEP_COLUMNS = COLUMNS[-9:]
 MIN_BEATS_STEP_TEST = 16
 
 # Watch beats near the start of a window are timed less well than the rest (the "window_start"
@@ -128,9 +130,13 @@ def second_stage(dataset_dir, table, details, weight=watch_beat_weight):
     errors, and ``"timeline"`` otherwise.
 
     For a ``"timeline"`` step the window's row is rewritten from the step model:
-    ``ibi_offset_s`` (and its end-of-sample form and the difference from the published
-    offset) becomes the offset of the part after the step, ``ibi_offset_before_step_s`` the
-    offset of the part before it, and the drift and residual SD those of the step model.
+    ``ibi_offset_s`` (and its end-of-sample form) becomes the offset of the part after the
+    step, ``ibi_offset_before_step_s`` the offset of the part before it, and the drift and
+    residual SD those of the step model. ``beats_before_step`` and ``beats_after_step`` are
+    the numbers of paired beats in the two parts. The published alignment gives the window one
+    offset, so ``ibi_minus_published_ms`` compares it with the offset of the part that holds
+    more of the paired beats, named in ``compared_part`` ("before" or "after"; the part after
+    the step if the two hold the same number).
     The single offset of the first stage moves to ``first_stage_offset_s``. A
     ``"watch_waveform"`` step is recorded but the row is otherwise left as it was.
 
@@ -166,10 +172,15 @@ def second_stage(dataset_dir, table, details, weight=watch_beat_weight):
         if kind != "timeline":
             continue
         before, after = sp.step_offsets(model, median, WINDOW_S)
+        n_before, n_after = int(model["k"]), int(model["n"] - model["k"])     # paired beats in each part
+        compared = "after" if n_after >= n_before else "before"
         table.loc[here, ["first_stage_offset_s", "ibi_offset_before_step_s", "ibi_offset_end_of_sample_s",
-                         "ibi_offset_s", "ibi_minus_published_ms", "drift_ppm", "drift_se_ppm", "residual_sd_ms"]] = [
-            row.ibi_offset_s, before - CONV, after, after - CONV, 1e3 * (after - CONV - row.published_offset_s),
-            model["slope_step"], model["slope_step_se"], model["sd_step"]]
+                         "ibi_offset_s", "ibi_minus_published_ms", "drift_ppm", "drift_se_ppm", "residual_sd_ms",
+                         "beats_before_step", "beats_after_step"]] = [
+            row.ibi_offset_s, before - CONV, after, after - CONV,
+            1e3 * ((after if compared == "after" else before) - CONV - row.published_offset_s),
+            model["slope_step"], model["slope_step_se"], model["sd_step"], n_before, n_after]
+        table.loc[here, "compared_part"] = compared
         tp, op = details["pairs"][w]
         corrected[w] = (tp, op - 1e-3 * model["step_ms"] * (tp > model["step_t"]))
     details["steps"] = steps
@@ -267,7 +278,8 @@ def align_dataset(dataset_dir, reference_lead=REFERENCE_LEAD, polarity=1, weight
 
     table = pd.DataFrame(rows).reindex(columns=COLUMNS)
     table = table.set_index("watch_record").loc[ali.watch_record].reset_index()[COLUMNS]
-    table["step_kind"] = table["step_kind"].astype(object)
+    for column in ("step_kind", "compared_part"):
+        table[column] = table[column].astype(object)
     second_stage(dataset_dir, table, details, weight=weight)
     return table, details
 

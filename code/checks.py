@@ -7,6 +7,9 @@ Usage
 
 Checks (names for --only):
 
+    dataset        the dataset's files against its published SHA-256 checksums, the number and
+                   length of its records, and how the watch labelled the windows that needed
+                   the fallback
     mismatched     every window matched against another participant's recording, where no
                    true match exists: how many does IBI matching falsely accept?
     degraded       the gap-tolerant fallback on degraded copies of windows whose offset is
@@ -52,8 +55,51 @@ from run_alignment import (CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, WINDOW_S, ali
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "checks.txt")
-ALL = ("mismatched", "degraded", "leave_one_out", "leads", "fiducial", "steps", "clock_rate", "interruptions",
+ALL = ("dataset", "mismatched", "degraded", "leave_one_out", "leads", "fiducial", "steps", "clock_rate", "interruptions",
        "window_start", "subsample", "weights", "scatter")
+
+
+def check_dataset(dataset_dir, table, say):
+    """The dataset's files against its published checksums, the number and length of its records,
+    and how the watch labelled the windows that needed the fallback."""
+    import hashlib
+    listed = os.path.join(dataset_dir, "SHA256SUMS.txt")
+    if os.path.exists(listed):
+        n = present = matches = 0
+        with open(listed, encoding="utf-8") as f:
+            for line in f:
+                parts = line.split(None, 1)
+                if len(parts) != 2:
+                    continue
+                digest, name = parts[0], parts[1].strip().lstrip("*")
+                n += 1
+                file_path = os.path.join(dataset_dir, *name.split("/"))
+                if not os.path.exists(file_path):
+                    continue
+                present += 1
+                h = hashlib.sha256()
+                with open(file_path, "rb") as g:
+                    for block in iter(lambda: g.read(1 << 20), b""):
+                        h.update(block)
+                matches += h.hexdigest() == digest.lower()
+        say("  files listed in SHA256SUMS.txt: %d; present %d; SHA-256 checksum matches %d" % (n, present, matches))
+    else:
+        say("  SHA256SUMS.txt is not in the dataset folder, so the checksums were not checked")
+    recordings = table.drop_duplicates("reference_record")
+    seconds = np.array([recording_seconds(dataset_dir, r.participant, r.reference_record) for r in recordings.itertuples()])
+    say("  participants %d; watch windows %d; 12-lead recordings %d, %.0f to %.0f s long (median %.0f s)"
+        % (table.participant.nunique(), len(table), len(recordings), seconds.min(), seconds.max(), np.median(seconds)))
+    labels = pd.read_csv(os.path.join(dataset_dir, "watch_windows.csv")).set_index("watch_record").device_rhythm_classification
+    status = table.set_index("watch_record").sync_status
+    poor = labels.index[labels == "INCONCLUSIVE_POOR_SIGNAL"]
+    say("  windows that the watch labelled INCONCLUSIVE_POOR_SIGNAL: %d; synchronised by IBI matching %d, by the fallback %d"
+        % (len(poor), (status.loc[poor] == "ibi_matching").sum(), (status.loc[poor] == "neighbour_refined").sum()))
+    fallback = table[table.sync_status == "neighbour_refined"]
+    say("  windows located by the fallback: %d; recorded after exercise %d; labelled INCONCLUSIVE_POOR_SIGNAL by the watch %d"
+        % (len(fallback), (fallback.condition == "post_exercise").sum(),
+           (labels.loc[fallback.watch_record] == "INCONCLUSIVE_POOR_SIGNAL").sum()))
+    for r in fallback.itertuples():
+        say("    %s: %s" % (r.watch_record, labels.loc[r.watch_record]))
 
 
 def window_centre_offset(fit):
@@ -165,9 +211,11 @@ def check_leave_one_out(table, details, say):
     say("  accepted: %d; wrong among them: %d" % (accepted.sum(), (accepted & ~L.hit).sum()))
     say("  correct but not accepted: %d" % (L.hit & ~accepted).sum())
     miss = L[~L.hit]
-    say("  misses (prediction error in s, status):")
+    say("  misses (prediction error in s, status, beats paired at the selected offset, and the most paired in any "
+        "decoy band; not_synchronised means that the decoy test was not passed):")
     for _, m in miss.iterrows():
-        say("    %s  %+.2f  %s" % (m.watch_record, m.prediction_error_s, m.status))
+        say("    %s  %+.2f  %s  paired %d, best decoy %d"
+            % (m.watch_record, m.prediction_error_s, m.status, m.score, m.best_decoy))
     rest = L[~L.reference_record.isin(miss.reference_record)]
     say("  prediction error in the recordings without misses: SD %.2f s, largest %.2f s"
         % (rest.prediction_error_s.std(), rest.prediction_error_s.abs().max()))
@@ -340,8 +388,9 @@ def check_steps(dataset_dir, table, details, say):
     say("  scatter of paired beats about the line, median: windows flagged unreliable %.2f ms, flagged reliable %.2f ms"
         % (unreliable.sd_line.median(), M[flag.loc[M.watch_record].values].sd_line.median()))
     say("  step = change in 12-lead time minus watch time; timing-point changes are across the step, within one device")
-    say("  %-27s %14s %7s %9s %12s %16s %17s %17s"
-        % ("window", "step (ms)", "at (s)", "samples", "line (ppm)", "with step (ppm)", "lead II-I (ms)", "watch down-R (ms)"))
+    say("  'at' is the time of the step in the window and 'in rec' its time in the 12-lead recording (s)")
+    say("  %-27s %14s %7s %8s %9s %12s %16s %17s %17s"
+        % ("window", "step (ms)", "at (s)", "in rec", "samples", "line (ppm)", "with step (ppm)", "lead II-I (ms)", "watch down-R (ms)"))
     waveform = []                                            # steps that come with a change in the watch waveform
     for _, r in S.iterrows():
         row = table.set_index("watch_record").loc[r.watch_record]
@@ -355,9 +404,29 @@ def check_steps(dataset_dir, table, details, say):
         watch, watch_se = _change_across(tw1, _nearest_difference(tw1, tw2), r.step_t)
         if abs(watch) > 3 * watch_se:
             waveform.append(r.watch_record)
-        say("  %-27s %+6.2f +- %.2f %7.1f %+9.2f %+12.0f %+9.0f +- %-3.0f %+8.2f +- %.2f %+8.2f +- %.2f"
-            % (r.watch_record, r.step_ms, r.step_se, r.step_t, r.step_ms / (1e3 / FS_REF), r.slope_line,
+        first = row.first_stage_offset_s if pd.notna(row.first_stage_offset_s) else row.ibi_offset_s
+        say("  %-27s %+6.2f +- %.2f %7.1f %8.1f %+9.2f %+12.0f %+9.0f +- %-3.0f %+8.2f +- %.2f %+8.2f +- %.2f"
+            % (r.watch_record, r.step_ms, r.step_se, r.step_t, first + r.step_t, r.step_ms / (1e3 / FS_REF), r.slope_line,
                r.slope_step, r.slope_step_se, lead, lead_se, watch, watch_se))
+    in_samples = S[~S.watch_record.isin(waveform)]
+    say("  sizes of the %d steps in the sample timeline against whole numbers of a unit (distance to the nearest whole "
+        "number; chi-square = sum of squared distances over squared standard errors):" % len(in_samples))
+    for name, unit in (("12-lead sample, 2 ms", 1e3 / FS_REF), ("internal sample of the watch, 1/512 s", 1e3 / 512.0)):
+        distance = in_samples.step_ms - np.round(in_samples.step_ms / unit) * unit
+        say("    %-38s root mean square %.2f ms, largest %.2f ms, chi-square %.1f for %d steps, within 2 standard errors %d"
+            % (name + ":", np.sqrt((distance ** 2).mean()), distance.abs().max(), ((distance / in_samples.step_se) ** 2).sum(),
+               len(in_samples), (distance.abs() <= 2 * in_samples.step_se).sum()))
+    limit = 60.0
+    determined = M[M.slope_line_se < limit].sort_values("slope_line")
+    leading = int(np.argmin(determined.is_step.values)) if not determined.is_step.all() else len(determined)
+    say("  line-fit slopes of the step windows: %d of %d between %.0f and %.0f ppm; among the %d windows whose slope has a "
+        "standard error below %.0f ppm, the %d most negative slopes all belong to step windows (%.0f to %.0f ppm), and the "
+        "next is %.0f ppm"
+        % ((S.slope_line <= determined.slope_line.iloc[leading - 1]).sum(), len(S), determined.slope_line.iloc[leading - 1],
+           S.slope_line.min(), len(determined), limit, leading, determined.slope_line.iloc[0],
+           determined.slope_line.iloc[leading - 1], determined.slope_line.iloc[leading]))
+    say("  slope on either side of the step, in its standard errors: largest %.2f over the %d step windows"
+        % ((S.slope_step / S.slope_step_se).abs().max(), len(S)))
     by_window = table.set_index("watch_record")
     over = np.array([(r.line[0] + r.line[1] * 30.0) - (r.coef[0] + r.coef[1] * 30.0 + r.coef[2]) for _, r in S.iterrows()])
     in_table = by_window.loc[S.watch_record]
@@ -378,8 +447,10 @@ def check_steps(dataset_dir, table, details, say):
     timeline = S[~S.watch_record.isin(waveform)]
     say("  second stage, the %d windows with a step in the sample timeline: offset of each part (dataset definition, s), "
         "published offset minus each (ms), scatter of paired beats about one line and about the step fit (ms), "
-        "12-lead samples to insert, and what is left of the step after that (ms)" % len(timeline))
-    say("  %-27s %10s %10s %11s %10s %8s %8s %8s %6s" % ("window", "before", "after", "pub-before", "pub-after", "sd line", "sd step", "samples", "left"))
+        "12-lead samples to insert, what is left of the step after that (ms), paired beats before and after the step, "
+        "and the part whose offset is compared with the published offset (the one with more paired beats)" % len(timeline))
+    say("  %-27s %10s %10s %11s %10s %8s %8s %8s %6s %9s %9s" % ("window", "before", "after", "pub-before", "pub-after",
+                                                              "sd line", "sd step", "samples", "left", "beats", "compared"))
     stats2 = []
     for _, r in timeline.iterrows():
         row = by_window.loc[r.watch_record]
@@ -399,9 +470,12 @@ def check_steps(dataset_dir, table, details, say):
                            within_first=int((np.abs(first_stage) <= 2).sum()), within_step=int((np.abs(resid_step) <= 2).sum()),
                            max_line=np.abs(resid_line).max(), samples=n_samples, left=r.step_ms + n_samples * 1e3 / FS_REF))
         z = stats2[-1]
-        say("  %-27s %10.4f %10.4f %+11.2f %+10.2f %8.2f %8.2f %8d %+6.2f"
+        z["compared"] = row.compared_part
+        z["pub_compared"] = z["pub_after"] if row.compared_part == "after" else z["pub_before"]
+        say("  %-27s %10.4f %10.4f %+11.2f %+10.2f %8.2f %8.2f %8d %+6.2f %9s %9s"
             % (r.watch_record, row.ibi_offset_before_step_s, row.ibi_offset_s, z["pub_before"], z["pub_after"],
-               z["sd_line"], z["sd_step"], z["samples"], z["left"]))
+               z["sd_line"], z["sd_step"], z["samples"], z["left"],
+               "%d / %d" % (row.beats_before_step, row.beats_after_step), row.compared_part))
     Z = pd.DataFrame(stats2)
     say("  scatter of paired beats: about one line median %.2f ms (%.2f to %.2f); about the step fit median %.2f ms "
         "(%.2f to %.2f); windows without a step, about their line: median %.2f ms"
@@ -410,10 +484,16 @@ def check_steps(dataset_dir, table, details, say):
     say("  beats within 2 ms of the fit: %d of %d at the first-stage offset, %d with the two offsets; largest distance of a "
         "beat from one line: %.1f to %.1f ms" % (Z.within_first.sum(), Z.n.sum(), Z.within_step.sum(), Z.max_line.min(), Z.max_line.max()))
     more_after = Z.n_after > Z.n - Z.n_after
+    unequal = Z.n_after != Z.n - Z.n_after
     say("  published offset minus the before-step offset: %.1f to %.1f ms; minus the after-step offset: %.1f to %.1f ms; "
-        "nearer to the part with more beats in %d of %d"
+        "nearer to the part with more paired beats in %d of the %d windows whose parts hold different numbers; the "
+        "parts hold the same number in %d (%s), where the part after the step is compared"
         % (Z.pub_before.min(), Z.pub_before.max(), Z.pub_after.min(), Z.pub_after.max(),
-           ((Z.pub_after.abs() < Z.pub_before.abs()) == more_after).sum(), len(Z)))
+           (((Z.pub_after.abs() < Z.pub_before.abs()) == more_after) & unequal).sum(), unequal.sum(),
+           (~unequal).sum(), ", ".join(timeline.watch_record[(~unequal).to_numpy()]) or "none"))
+    say("  published offset minus the offset of the part with more paired beats (after the step in %d windows, before it in "
+        "%d): %.1f to %.1f ms" % ((Z.compared == "after").sum(), (Z.compared == "before").sum(),
+                                  Z.pub_compared.min(), Z.pub_compared.max()))
     say("  12-lead samples to insert at the step: %s; left of the step after that: %.2f to %.2f ms"
         % (", ".join(str(v) for v in Z.samples), Z.left.min(), Z.left.max()))
     corrected = dict(details["pairs"])
@@ -609,17 +689,23 @@ def common_warp(t, res, who, edges, say, n_boot=4000, seed=13):
             % (last.sum(), res[last].mean(), *np.percentile(means, [2.5, 97.5])))
 
 
-def check_window_start(dataset_dir, table, details, say):
-    """How the timing error of a watch beat depends on how far into the window it falls,
-    and the weights that follow from it (run_alignment.watch_beat_weight)."""
-    from scipy import optimize
-    import run_alignment as ra
+START_EDGES = (0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2, 3, 4, 6, 8, 15, 22, 28, 29, 29.85)
+
+
+def start_residuals(table, details, weight=watch_beat_weight):
+    """Residual of every paired beat about its window's fit (a line, or a line with a step in a
+    window with a step in the sample timeline), for the windows synchronised by IBI matching.
+
+    ``weight`` is the weight used in the fit; None fits with equal weights. Returns the time of
+    each beat in its window (s), its residual (ms), the residual scaled by the window's robust
+    SD at 8 to 22 s, its participant, and the number of windows.
+    """
     t_all, res_all, z_all, who_all = [], [], [], []
     for r in table[table.sync_status == "ibi_matching"].itertuples():
         t, o = per_beat_offsets(details, r.watch_record, r.reference_record)
         if len(t) < 16:
             continue
-        m = fit_line_and_step(t, o)
+        m = sp.fit_line_and_step(t, o, 6, weight=weight)
         step = details["steps"].get(r.watch_record)
         if step is not None and step["kind"] == "timeline":
             res = o - (m["coef"][0] + m["coef"][1] * t + m["coef"][2] * (np.arange(len(t)) >= m["k"]))
@@ -635,26 +721,50 @@ def check_window_start(dataset_dir, table, details, say):
         z_all.append(res[keep] / scale)
         who_all.append(np.full(keep.sum(), r.participant, dtype=object))
     t, res, z, who = map(np.concatenate, (t_all, res_all, z_all, who_all))
+    return t, res, z, who, len(t_all)
+
+
+def start_variance(t, z, edges=START_EDGES):
+    """Relative SD of the scaled residual in each bin of time in the window, and the two-term
+    model of the relative variance fitted to the bins before 15 s (start_noise_model).
+
+    Returns the mean time, relative SD and number of beats of each bin, and the four fitted
+    constants.
+    """
+    from scipy import optimize
     v_ref = (z[(t > 8) & (t < 22)] ** 2).mean()
-    say("  paired beats within 10 ms of their window's fit: %d in %d windows. Relative SD is the root mean square of a "
-        "beat's residual, scaled by its window's robust SD at 8 to 22 s, relative to beats at 8 to 22 s" % (len(t), len(t_all)))
-    say("  %-16s %6s %10s %12s %8s" % ("time in window", "beats", "mean (ms)", "relative SD", "weight"))
-    edges = [0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2, 3, 4, 6, 8, 15, 22, 28, 29, 29.85]
     mids, rel, counts = [], [], []
     for lo, hi in zip(edges[:-1], edges[1:]):
         k = (t >= lo) & (t < hi)
         mids.append(t[k].mean())
         rel.append(np.sqrt((z[k] ** 2).mean() / v_ref))
         counts.append(k.sum())
-        say("  %5.2f to %5.2f s %6d %+10.2f %12.2f %8.2f"
-            % (lo, hi, k.sum(), res[k].mean(), rel[-1], float(watch_beat_weight(t[k].mean()))))
     mids, rel, counts = map(np.array, (mids, rel, counts))
     first = mids < 15
     p, _ = optimize.curve_fit(start_noise_model, mids[first], rel[first], p0=[30, 0.2, 1, 3],
                               sigma=1 / np.sqrt(counts[first]), bounds=([0, 0.02, 0, 0.5], [1e5, 1, 20, 30]))
+    return mids, rel, counts, p
+
+
+def check_window_start(dataset_dir, table, details, say):
+    """How the timing error of a watch beat depends on how far into the window it falls,
+    and the weights that follow from it (run_alignment.watch_beat_weight)."""
+    import run_alignment as ra
+    t, res, z, who, n_windows = start_residuals(table, details)
+    say("  paired beats within 10 ms of their window's fit: %d in %d windows. Relative SD is the root mean square of a "
+        "beat's residual, scaled by its window's robust SD at 8 to 22 s, relative to beats at 8 to 22 s" % (len(t), n_windows))
+    say("  %-16s %6s %10s %12s %8s" % ("time in window", "beats", "mean (ms)", "relative SD", "weight"))
+    edges = list(START_EDGES)
+    mids, rel, counts, p = start_variance(t, z)
+    for lo, hi, mid, rel_sd in zip(edges[:-1], edges[1:], mids, rel):
+        k = (t >= lo) & (t < hi)
+        say("  %5.2f to %5.2f s %6d %+10.2f %12.2f %8.2f"
+            % (lo, hi, k.sum(), res[k].mean(), rel_sd, float(watch_beat_weight(mid))))
     say("  relative variance fitted to the bins before 15 s: 1 + %.0f exp(-t / %.2f s) + %.2f exp(-t / %.1f s); the weights "
         "use 1 + %.0f exp(-t / %.2f s) + %.1f exp(-t / %.1f s)"
         % (p[0], p[1], p[2], p[3], ra.START_FAST, ra.START_FAST_TAU, ra.START_SLOW, ra.START_SLOW_TAU))
+    say("  weight of a beat at 0.35, 0.9, 4 and 10 s into the window: "
+        + ", ".join("%.2f" % float(watch_beat_weight(v)) for v in (0.35, 0.9, 4.0, 10.0)))
     by_window = table.set_index("watch_record")
     firsts = [details["beats_watch"][w].min() for w in by_window.index[by_window.sync_status == "ibi_matching"]]
     say("  earliest watch beat in any window: %.2f s; windows with a watch beat in the first second: %d of %d"
@@ -828,6 +938,14 @@ def check_weights(dataset_dir, table, details, say):
     e1, s1, _, _ = pooled_drift(ibi_a, details["pairs_second_stage"])
     e0, s0, _, _ = pooled_drift(ibi_b, plain_details["pairs_second_stage"], weight=None)
     say("  pooled drift after the second stage: %.1f +- %.1f ppm weighted, %.1f +- %.1f ppm with equal weights" % (e1, s1, e0, s0))
+    import run_alignment as ra
+    t0, _, z0, _, n0 = start_residuals(plain, plain_details, weight=None)
+    p0 = start_variance(t0, z0)[3]
+    say("  the weights were fitted in two rounds. First round, relative variance of a beat's timing error fitted to the "
+        "residuals of the equal-weight fits (%d beats in %d windows): 1 + %.0f exp(-t / %.2f s) + %.2f exp(-t / %.1f s). "
+        "Second round, fitted to the residuals of the weighted fits: see the window_start check. The weights use "
+        "1 + %.0f exp(-t / %.2f s) + %.1f exp(-t / %.1f s)"
+        % (len(t0), n0, p0[0], p0[1], p0[2], p0[3], ra.START_FAST, ra.START_FAST_TAU, ra.START_SLOW, ra.START_SLOW_TAU))
 
 
 def check_scatter(table, details, say):
@@ -880,6 +998,7 @@ def main(dataset_dir, out_txt, only):
 
     table, details = align_dataset(dataset_dir)
     titles = dict(
+        dataset="DATASET",
         mismatched="MISMATCHED RECORDINGS (no true match exists)",
         degraded="GAP-TOLERANT FALLBACK ON DEGRADED COPIES",
         leave_one_out="GAP-TOLERANT FALLBACK, LEAVE-ONE-OUT",
@@ -895,7 +1014,9 @@ def main(dataset_dir, out_txt, only):
     for name in only:
         t0 = time.time()
         say(titles[name])
-        if name == "mismatched":
+        if name == "dataset":
+            check_dataset(dataset_dir, table, say)
+        elif name == "mismatched":
             check_mismatched(table, details, say)
         elif name == "degraded":
             check_degraded(table, details, say)

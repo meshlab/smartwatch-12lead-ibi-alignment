@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Print every number quoted in the Results section of the report, computed from the dataset.
+"""Print the numbers quoted in the Results section of the report, computed from the dataset.
+
+The numbers from the controls and robustness checks are printed by checks.py and
+control_synthetic.py.
 
 Usage
 -----
@@ -18,7 +21,8 @@ import numpy as np
 import pandas as pd
 
 import sync_pipeline as sp
-from run_alignment import CONV, FS_WATCH, align_dataset, watch_beat_weight
+from run_alignment import (CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, WINDOW_S, align_dataset, read_signal,
+                           watch_beat_weight)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "report_numbers.txt")
@@ -113,6 +117,27 @@ def refinement_shift(table, details):
     return np.concatenate(shift)
 
 
+def rejected_detections(dataset_dir, table):
+    """Detections rejected because the largest sample within 40 ms of the detection is not a
+    local maximum (see sync_pipeline.rpeak_times). Returns, for the watch windows and for
+    lead I of the 12-lead recordings: detections, rejected detections, records with a
+    rejected detection, records."""
+    out = {}
+    records = (("watch", table[["participant", "watch_record"]].values, FS_WATCH, None),
+               ("12-lead", table.drop_duplicates("reference_record")[["participant", "reference_record"]].values,
+                FS_REF, REFERENCE_LEAD))
+    for name, recs, fs, lead in records:
+        total = rejected = touched = 0
+        for participant, record in recs:
+            x = read_signal(dataset_dir, participant, record, lead)
+            n_all, n_kept = len(sp.rpeak_times(x, fs, reject=False)), len(sp.rpeak_times(x, fs))
+            total += n_all
+            rejected += n_all - n_kept
+            touched += n_all > n_kept
+        out[name] = (total, rejected, touched, len(recs))
+    return out
+
+
 def overlay_distances(table, details, window=OVERLAY_WINDOW, span=OVERLAY_SPAN):
     """Median distance (ms) from each watch beat in ``span`` to the nearest 12-lead beat,
     at the published offset and at the IBI offset."""
@@ -155,11 +180,23 @@ def main(dataset_dir, out_txt):
     for k in (1, 2, 4, 6, 7):
         say("  within %d ms: %d (%.1f%%)" % (k, (d.abs() <= k).sum(), 100 * (d.abs() <= k).mean()))
     stepped = table.first_stage_offset_s.notna()
-    d1 = d.copy()
-    d1[stepped[d.index]] = 1e3 * (table.first_stage_offset_s - table.published_offset_s)[stepped & reliable & ibi]
-    say("  second stage: %d of these windows have a step and take the offset of the part after it; with the single "
-        "first-stage offset in those windows instead: mean %.2f ms, SD %.2f ms, largest %.2f ms, within 1 ms %d, within 2 ms %d"
-        % ((stepped & reliable & ibi).sum(), d1.mean(), d1.std(), d1.abs().max(), (d1.abs() <= 1).sum(), (d1.abs() <= 2).sum()))
+    S = table[stepped & reliable & ibi]
+    say("  second stage: %d of these windows have a step in the sample timeline and two offsets. The published offset is "
+        "compared with the offset of the part that holds more of the paired beats: the part after the step in %d, the part "
+        "before it in %d (%s)" % (len(S), (S.compared_part == "after").sum(), (S.compared_part == "before").sum(),
+                                  ", ".join(S.watch_record[S.compared_part == "before"])))
+    longer = np.where(S.step_time_s < WINDOW_S / 2, "after", "before")
+    say("    the part with more paired beats is also the longer part of the window in %d of %d; paired beats before / after "
+        "the step: %s" % ((longer == S.compared_part).sum(), len(S),
+                          ", ".join("%d / %d" % (a, b) for a, b in zip(S.beats_before_step, S.beats_after_step))))
+    alternatives = (("the offset of the part after the step", table.ibi_offset_s),
+                    ("the offset of the part before the step", table.ibi_offset_before_step_s),
+                    ("the single first-stage offset", table.first_stage_offset_s))
+    for name, column in alternatives:
+        d1 = d.copy()
+        d1[S.index] = 1e3 * (column - table.published_offset_s)[S.index]
+        say("    with %s in those windows instead: mean %.2f ms, SD %.2f ms, largest %.2f ms, within 1 ms %d, within 2 ms %d"
+            % (name, d1.mean(), d1.std(), d1.abs().max(), (d1.abs() <= 1).sum(), (d1.abs() <= 2).sum()))
     q = table.residual_sd_ms[ibi]
     say("  scatter of paired beats about the fitted line: median %.2f ms (interquartile range %.2f to %.2f)"
         % (q.median(), q.quantile(0.25), q.quantile(0.75)))
@@ -196,6 +233,31 @@ def main(dataset_dir, out_txt):
            "beats_12lead", "neighbour_score", "neighbour_next_best", "neighbour_best_decoy", "residual_sd_ms"]]
         .round(3).to_string(index=False))
 
+    say("\nSIGNAL-DERIVED PUBLISHED OFFSETS THAT DIFFER, IN BEAT INTERVALS")
+    say("  difference (IBI or fallback offset minus published offset) divided by the median 12-lead beat interval under the window")
+    signal_derived = table[~reliable & table.published_align_method.str.startswith("xcorr")
+                           & ((table.ibi_offset_s - table.published_offset_s).abs() > 0.010)]
+    for _, u in signal_derived.sort_values("watch_record").iterrows():
+        tr = details["beats_ref"][u.reference_record]
+        start = details["fits"][u.watch_record]["offset"]
+        interval = float(np.median(np.diff(tr[(tr > start) & (tr < start + 30.0)])))
+        difference = u.ibi_offset_s - u.published_offset_s
+        say("  %-27s %-18s %+.3f s = %+.2f intervals of %.3f s"
+            % (u.watch_record, u.sync_status, difference, difference / interval, interval))
+
+    say("\nTWO COUNTS OF PAIRED BEATS (IBI-synchronised windows)")
+    gap = []
+    for _, r in table[ibi].iterrows():
+        fit = details["fits"][r.watch_record]
+        constant, _ = sp.band_score(details["beats_watch"][r.watch_record], details["beats_ref"][r.reference_record],
+                                    fit["offset"] + 15.0 * fit["slope"], band=0.02, tol=0.005)
+        gap.append(constant - r.beats_paired)
+    gap = np.array(gap)
+    say("  constant-offset count (watch beats within 5 ms of a 12-lead beat, at the best constant offset within 20 ms of the "
+        "fitted line) minus line-fit count (12-lead beats with a watch beat within 10 ms of the line):")
+    say("  equal in %d, within one beat in %d of %d windows (%.1f%%), range %+d to %+d"
+        % ((gap == 0).sum(), (np.abs(gap) <= 1).sum(), len(gap), 100.0 * (np.abs(gap) <= 1).mean(), gap.min(), gap.max()))
+
     say("\nDRIFT WITHIN A WINDOW (IBI-synchronised windows; standard errors from resampling participants)")
     T = table[ibi]
     pairs = details["pairs_second_stage"]                    # steps in the sample timeline taken out
@@ -225,6 +287,11 @@ def main(dataset_dir, out_txt):
         % (shift.std(), shift.min(), shift.max(), len(shift), 1e3 / FS_WATCH))
     say("  the scatter of paired beats with and without the refinement is in checks.txt (scatter check)")
 
+    say("\nDETECTIONS REJECTED BECAUSE THE LARGEST SAMPLE WITHIN 40 MS IS NOT A LOCAL MAXIMUM")
+    for name, (total, rejected, touched, n) in rejected_detections(dataset_dir, table).items():
+        say("  %s: %d of %d detections (%.2f%%), in %d of %d %s"
+            % (name, rejected, total, 100.0 * rejected / total, touched, n, "windows" if name == "watch" else "recordings"))
+
     say("\nMEAN PER-BEAT OFFSET BY TIME IN THE WINDOW (ms, about each window's weighted mean; steps in the sample")
     say("timeline taken out; 95% interval from resampling participants)")
     bins, _ = binned_offsets(T, pairs)
@@ -246,6 +313,15 @@ def main(dataset_dir, out_txt):
     n_beats, dist = overlay_distances(table, details)
     say("  %d watch beats; median distance to the nearest 12-lead beat: %.1f ms at the published offset, %.1f ms at the IBI offset"
         % (n_beats, dist["published"], dist["ibi"]))
+
+    say("\nASSUMPTION ABOUT THE ACQUISITION OF SAMPLES (change in every offset, 12-lead time minus watch time)")
+    half_watch, half_ref = 0.5e3 / FS_WATCH, 0.5e3 / FS_REF
+    say("  a sample that is the mean of the signal over the preceding sample period is timed half a period late: "
+        "%.2f ms for the watch, %.2f ms for the 12-lead recorder" % (half_watch, half_ref))
+    for watch_mean, ref_mean in ((False, False), (True, False), (False, True), (True, True)):
+        say("  watch %-14s 12-lead %-14s %+.1f ms"
+            % ("mean," if watch_mean else "instantaneous,", "mean:" if ref_mean else "instantaneous:",
+               watch_mean * half_watch - ref_mean * half_ref))
 
     os.makedirs(os.path.dirname(os.path.abspath(out_txt)), exist_ok=True)
     with open(out_txt, "w", encoding="utf-8") as f:

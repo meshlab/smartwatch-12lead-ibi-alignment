@@ -1,0 +1,53 @@
+% Written by code/traceability.py. Do not edit: change the map in that script and run it again.
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{5.0cm}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{3.9cm}@{}}
+  \caption{The script that produces each result in this report, and the heading under which the result is printed in the output of that script (for \file{make_figures.py} and \file{run_alignment.py}, the file that is written).}
+  \label{tab:scripts} \\
+  \toprule
+  In the report & Result & Script & Heading in the output \\
+  \midrule
+  \endfirsthead
+  \toprule
+  In the report & Result & Script & Heading in the output \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  Methods, ``Data'' & Checksums of the dataset's files; numbers of participants, windows and recordings; lengths of the recordings & \texttt{checks.py} (\texttt{dataset}) & DATASET \\\addlinespace[3pt]
+  Methods, ``Beat timing'' & Detections rejected because the largest sample within 40 ms is not a local maximum & \texttt{report\_\allowbreak numbers.py} & DETECTIONS REJECTED \\\addlinespace[3pt]
+  Methods, ``Beat timing'' & Difference between the refined time of a watch R-peak and the time of its largest sample & \texttt{report\_\allowbreak numbers.py} & PARABOLIC REFINEMENT OF THE WATCH R-PEAK \\\addlinespace[3pt]
+  Methods, ``Beat timing'' & Timing error against the position of the R-peak within the sample period, for both signals & \texttt{checks.py} (\texttt{subsample}) & TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERIOD \\\addlinespace[3pt]
+  Figure~\ref{fig:refine} & Refinement of the time of three watch R-peaks & \texttt{make\_\allowbreak figures.py} & \texttt{fig1\_\allowbreak peak\_\allowbreak refinement.png} \\\addlinespace[3pt]
+  Methods, ``Choice of lead'' & The analysis repeated with leads II and V5 as the reference & \texttt{checks.py} (\texttt{leads}) & REFERENCE LEAD \\\addlinespace[3pt]
+  Methods, ``Weighting by time in the window'' & Weight of a beat at four times in the window; variance model fitted to the residuals of the weighted fits & \texttt{checks.py} (\texttt{window\_\allowbreak start}) & TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW \\\addlinespace[3pt]
+  Methods, ``Weighting by time in the window'' & First round of the fit, to the residuals of unweighted fits & \texttt{checks.py} (\texttt{weights}) & EFFECT OF WEIGHTING WATCH BEATS BY THEIR TIME IN THE WINDOW \\\addlinespace[3pt]
+  Methods, ``Counting paired beats'' & Agreement between the line-fit count and the constant-offset count & \texttt{report\_\allowbreak numbers.py} & TWO COUNTS OF PAIRED BEATS \\\addlinespace[3pt]
+  Methods, ``Windows without an IBI solution'' & Scatter of the paired beats in the windows located by the fallback & \texttt{checks.py} (\texttt{scatter}) & SCATTER OF THE PAIRED BEATS ABOUT THE FIT \\\addlinespace[3pt]
+  Methods, ``Assumption about the acquisition of samples'', Table~\ref{tab:acquisition} & Change in every offset under each assumption about how the two devices acquire a sample & \texttt{report\_\allowbreak numbers.py} & ASSUMPTION ABOUT THE ACQUISITION OF SAMPLES \\\addlinespace[3pt]
+  Methods, ``Controls'' & Simulated windows with known offsets & \texttt{control\_\allowbreak synthetic.py} & SIMULATED DATA WITH KNOWN OFFSETS \\\addlinespace[3pt]
+  Methods, ``Controls'' & Every window matched against a recording from another participant & \texttt{checks.py} (\texttt{mismatched}) & MISMATCHED RECORDINGS \\\addlinespace[3pt]
+  Methods, ``Controls'' & Gap-tolerant rule on degraded copies of windows with a known offset & \texttt{checks.py} (\texttt{degraded}) & GAP-TOLERANT FALLBACK ON DEGRADED COPIES \\\addlinespace[3pt]
+  Section~\ref{sec:agreement} & Per-window results table: offsets, drift rates, paired beats and second-stage offsets & \texttt{run\_\allowbreak alignment.py} & \texttt{ibi\_\allowbreak vs\_\allowbreak published\_\allowbreak alignment.csv} \\\addlinespace[3pt]
+  Section~\ref{sec:agreement} & Difference between the IBI offset and the published offset in the windows flagged as reliable; the offset compared in the windows with a step, and the alternatives & \texttt{report\_\allowbreak numbers.py} & AGREEMENT ON WINDOWS FLAGGED RELIABLE \\\addlinespace[3pt]
+  Section~\ref{sec:agreement} & Pooled drift rate within a window, with and without the second stage, with the first seconds of each window left out, and with equal weights & \texttt{report\_\allowbreak numbers.py} & DRIFT WITHIN A WINDOW \\\addlinespace[3pt]
+  Section~\ref{sec:agreement} & Mean per-beat offset by time in the window & \texttt{report\_\allowbreak numbers.py} & MEAN PER-BEAT OFFSET BY TIME IN THE WINDOW \\\addlinespace[3pt]
+  Section~\ref{sec:agreement} & Difference between the two device clocks, by recording & \texttt{report\_\allowbreak numbers.py} & CLOCK GAP \\\addlinespace[3pt]
+  Figure~\ref{fig:summary} & Agreement with the published offsets, mean offset by time in the window, and clock gap & \texttt{make\_\allowbreak figures.py} & \texttt{fig2\_\allowbreak summary.png} \\\addlinespace[3pt]
+  Section~\ref{sec:ibi}, Table~\ref{tab:status} & Windows synchronised by each route, and the IBI run lengths used & \texttt{report\_\allowbreak numbers.py} & WINDOWS \\\addlinespace[3pt]
+  Section~\ref{sec:ibi}, Table~\ref{tab:status}, Table~\ref{tab:signal}, Table~\ref{tab:clock} & Windows flagged as unreliable: confirmed, replaced or without an IBI solution; paired beats at the IBI offset and at the published offset & \texttt{report\_\allowbreak numbers.py} & WINDOWS FLAGGED UNRELIABLE \\\addlinespace[3pt]
+  Section~\ref{sec:signal} & Signal-derived published offsets that differ, in beat intervals & \texttt{report\_\allowbreak numbers.py} & SIGNAL-DERIVED PUBLISHED OFFSETS THAT DIFFER, IN BEAT INTERVALS \\\addlinespace[3pt]
+  Figure~\ref{fig:overlay} & Distance of the watch beats from the nearest 12-lead beat at each offset, in the span drawn & \texttt{report\_\allowbreak numbers.py} & FIGURE 3 \\\addlinespace[3pt]
+  Figure~\ref{fig:overlay} & Watch signal and lead I overlaid at the published offset and at the IBI offset & \texttt{make\_\allowbreak figures.py} & \texttt{fig3\_\allowbreak overlay.png} \\\addlinespace[3pt]
+  Section~\ref{sec:fallback}, Table~\ref{tab:fallback} & Windows located by the fallback: offsets and paired counts & \texttt{report\_\allowbreak numbers.py} & WINDOWS WITHOUT AN IBI SOLUTION \\\addlinespace[3pt]
+  Section~\ref{sec:fallback} & Label given by the watch to the windows located by the fallback & \texttt{checks.py} (\texttt{dataset}) & DATASET \\\addlinespace[3pt]
+  Section~\ref{sec:fallback} & Downward QRS deflection timed in place of the R-peak & \texttt{checks.py} (\texttt{fiducial}) & TIMING POINT \\\addlinespace[3pt]
+  Section~\ref{sec:fallback} & Each IBI-synchronised window left out and recovered from its neighbours & \texttt{checks.py} (\texttt{leave\_\allowbreak one\_\allowbreak out}) & GAP-TOLERANT FALLBACK, LEAVE-ONE-OUT \\\addlinespace[3pt]
+  Section~\ref{sec:steps}, Table~\ref{tab:steps}, Table~\ref{tab:stage2} & Step test; size, time and origin of each step; sizes against whole numbers of samples; second-stage offsets and the part compared with the published offset; frequency of steps & \texttt{checks.py} (\texttt{steps}) & STEPS WITHIN A WINDOW \\\addlinespace[3pt]
+  Figure~\ref{fig:steps} & Per-beat offsets of the windows where a step fits best & \texttt{make\_\allowbreak figures.py} & \texttt{fig4\_\allowbreak steps.png} \\\addlinespace[3pt]
+  Section~\ref{sec:steps} & Changes of several seconds in the clock gap, and transients and flat segments in the 12-lead signal & \texttt{checks.py} (\texttt{interruptions}) & CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL \\\addlinespace[3pt]
+  Section~\ref{sec:drift} & Distribution of the drift rate within a window, its standard error, and the weighted mean by participant & \texttt{checks.py} (\texttt{steps}) & STEPS WITHIN A WINDOW \\\addlinespace[3pt]
+  Section~\ref{sec:drift} & Rate of the 12-lead recording against the watch clock, from the clock gap across the windows of a recording & \texttt{checks.py} (\texttt{clock\_\allowbreak rate}) & RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS \\\addlinespace[3pt]
+  Figure~\ref{fig:drift} & Drift rate of each window, and each rate against its standard error & \texttt{make\_\allowbreak figures.py} & \texttt{fig5\_\allowbreak drift.png} \\\addlinespace[3pt]
+  Section~\ref{sec:start}, Table~\ref{tab:start} & Residual of a beat by its time in the window; isolated 30 s segments of the 12-lead signal; correction of the mean error & \texttt{checks.py} (\texttt{window\_\allowbreak start}) & TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW \\\addlinespace[3pt]
+  Section~\ref{sec:start} & Effect of the weights on the offsets, the drift rate and the step test & \texttt{checks.py} (\texttt{weights}) & EFFECT OF WEIGHTING WATCH BEATS BY THEIR TIME IN THE WINDOW \\\addlinespace[3pt]
+  Section~\ref{sec:scatter}, Table~\ref{tab:scatter} & Scatter of the paired beats by group of windows, and with whole-sample watch times & \texttt{checks.py} (\texttt{scatter}) & SCATTER OF THE PAIRED BEATS ABOUT THE FIT \\\addlinespace[3pt]
+\end{longtable}
