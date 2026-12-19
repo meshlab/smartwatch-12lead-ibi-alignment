@@ -18,11 +18,11 @@ import numpy as np
 import pandas as pd
 
 import sync_pipeline as sp
-from run_alignment import CONV, align_dataset, watch_beat_weight
+from run_alignment import CONV, FS_WATCH, align_dataset, watch_beat_weight
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "report_numbers.txt")
-OVERLAY_WINDOW = "P11_watch_05_post_exercise"      # the window drawn in Figure 2
+OVERLAY_WINDOW = "P11_watch_05_post_exercise"      # the window drawn in Figure 3
 OVERLAY_SPAN = (8.0, 14.0)                         # seconds of the window that are drawn
 
 
@@ -53,6 +53,78 @@ def pooled_drift(table, pairs, n_boot=4000, seed=3, weight=watch_beat_weight):
     rng = np.random.default_rng(seed)
     boot = [sxy[i].sum() / sxx[i].sum() for i in rng.integers(0, len(groups), (n_boot, len(groups)))]
     return 1e6 * sxy.sum() / sxx.sum(), 1e6 * np.std(boot), len(T), pd.Series(1e6 * sxy / sxx, index=groups)
+
+
+# Edges (s) of the bins for the mean per-beat offset by time in the window: the first second is
+# kept apart from the rest because watch beats there are timed less well.
+TIME_BINS = np.array([0.3, 1.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0, 27.0, 30.0])
+
+
+def binned_offsets(table, pairs, edges=TIME_BINS, n_boot=4000, seed=5, weight=watch_beat_weight):
+    """Mean per-beat offset (ms) by time in the window, pooled over windows.
+
+    Each window's per-beat offsets are centred on their weighted mean. Beats are then averaged,
+    with equal weights, within each time bin. The 95% interval of each bin comes from resampling
+    participants, so it allows for beats of one window and one participant being alike.
+
+    Returns a table with one row per bin (from_s, to_s, beats, mean_ms, sd_ms, lo_ms, hi_ms) and
+    the weighted mean time of a beat (s), which is where the pooled drift line crosses zero.
+    """
+    nb = len(edges) - 1
+    groups = list(pd.unique(table.participant))
+    S, N = np.zeros((len(groups), nb)), np.zeros((len(groups), nb))
+    Q = np.zeros(nb)
+    tw_sum = w_sum = 0.0
+    for w, p in zip(table.watch_record, table.participant):
+        tp, op = pairs[w]
+        if tp is None or len(tp) < 5:
+            continue
+        wt = np.ones(len(tp)) if weight is None else np.asarray(weight(tp), float)
+        o = 1e3 * (op - (wt * op).sum() / wt.sum())
+        tw_sum, w_sum = tw_sum + (wt * tp).sum(), w_sum + wt.sum()
+        idx = np.digitize(tp, edges) - 1
+        ok = (idx >= 0) & (idx < nb)
+        g = groups.index(p)
+        np.add.at(S[g], idx[ok], o[ok])
+        np.add.at(N[g], idx[ok], 1)
+        np.add.at(Q, idx[ok], o[ok] ** 2)
+    n, mean = N.sum(0), S.sum(0) / N.sum(0)
+    rng = np.random.default_rng(seed)
+    boot = np.array([S[i].sum(0) / N[i].sum(0) for i in rng.integers(0, len(groups), (n_boot, len(groups)))])
+    lo, hi = np.percentile(boot, [2.5, 97.5], axis=0)
+    out = pd.DataFrame({"from_s": edges[:-1], "to_s": edges[1:], "beats": n.astype(int), "mean_ms": mean,
+                        "sd_ms": np.sqrt(Q / n - mean ** 2), "lo_ms": lo, "hi_ms": hi})
+    return out, tw_sum / w_sum
+
+
+def refinement_effect(table, details, after_s=2.0):
+    """What the parabolic refinement of the watch R-peak changes.
+
+    The whole-sample time of a watch beat is the time of its largest sample, which is the sample
+    nearest its refined time. For each window without a step, the per-beat offsets are fitted with
+    a least-squares line twice, once with the refined watch times and once with the whole-sample
+    times, using beats from ``after_s`` seconds on. The 12-lead times are the refined ones in both.
+
+    Returns the shift of every watch beat (refined minus whole-sample time, ms), and the SD of the
+    per-beat offsets about the line in each window (ms), with whole-sample and with refined times.
+    """
+    shift, sd_whole, sd_refined = [], [], []
+    for r in table.itertuples():
+        if isinstance(getattr(r, "step_kind", None), str):
+            continue
+        tp, op = details["pairs"][r.watch_record]
+        if tp is None:
+            continue
+        whole = (np.round((tp - 1.0 / FS_WATCH) * FS_WATCH) + 1.0) / FS_WATCH
+        d = tp - whole
+        shift.append(1e3 * d)
+        m = tp >= after_s
+        if m.sum() < 8:
+            continue
+        for o, out in ((op + d, sd_whole), (op, sd_refined)):
+            res = o[m] - np.polyval(np.polyfit(tp[m], o[m], 1), tp[m])
+            out.append(1e3 * res.std(ddof=2))
+    return np.concatenate(shift), np.array(sd_whole), np.array(sd_refined)
 
 
 def overlay_distances(table, details, window=OVERLAY_WINDOW, span=OVERLAY_SPAN):
@@ -154,6 +226,26 @@ def main(dataset_dir, out_txt):
         say("  %s: %.1f +- %.1f ppm" % (cond, e, s))
     say("  median across participants %.1f ppm; negative in %d of %d"
         % (by_participant.median(), (by_participant < 0).sum(), len(by_participant)))
+    for t0 in (1, 2, 4):
+        late = {w: (pairs[w][0][pairs[w][0] >= t0], pairs[w][1][pairs[w][0] >= t0]) for w in T.watch_record}
+        e, s_, _, _ = pooled_drift(T, late)
+        say("  leaving out watch beats in the first %d s of each window: %.1f +- %.1f ppm" % (t0, e, s_))
+    e, s_, _, _ = pooled_drift(T, pairs, weight=None)
+    say("  with equal weights for all beats: %.1f +- %.1f ppm" % (e, s_))
+
+    say("\nPARABOLIC REFINEMENT OF THE WATCH R-PEAK (IBI-synchronised windows without a step)")
+    shift, sd_whole, sd_refined = refinement_effect(T, details)
+    say("  refined time minus the time of the largest sample: SD %.2f ms, range %.2f to %.2f ms over %d beats; one sample is %.2f ms"
+        % (shift.std(), shift.min(), shift.max(), len(shift), 1e3 / FS_WATCH))
+    say("  scatter of paired beats about a line, beats from 2 s on, median over %d windows: %.2f ms with whole-sample watch times, %.2f ms with refined times"
+        % (len(sd_refined), np.median(sd_whole), np.median(sd_refined)))
+
+    say("\nMEAN PER-BEAT OFFSET BY TIME IN THE WINDOW (ms, about each window's weighted mean; steps in the sample")
+    say("timeline taken out; 95% interval from resampling participants)")
+    bins, _ = binned_offsets(T, pairs)
+    say("  time in window (s)   beats    mean      SD    95% interval")
+    for r in bins.itertuples():
+        say("  %5.1f to %4.1f        %6d  %+6.3f  %6.3f   %+.3f to %+.3f" % (r.from_s, r.to_s, r.beats, r.mean_ms, r.sd_ms, r.lo_ms, r.hi_ms))
 
     say("\nCLOCK GAP (position of the window's first sample minus the offset implied by the device clocks)")
     gm = T.groupby("reference_record").clock_gap_s.median()
@@ -165,7 +257,7 @@ def main(dataset_dir, out_txt):
     for _, r in S[S.step.abs() > 2].iterrows():
         say("  step of %+.2f s arriving at %s" % (r.step, r.watch_record))
 
-    say("\nFIGURE 2 (%s, %g to %g s of the window)" % (OVERLAY_WINDOW, *OVERLAY_SPAN))
+    say("\nFIGURE 3 (%s, %g to %g s of the window)" % (OVERLAY_WINDOW, *OVERLAY_SPAN))
     n_beats, dist = overlay_distances(table, details)
     say("  %d watch beats; median distance to the nearest 12-lead beat: %.1f ms at the published offset, %.1f ms at the IBI offset"
         % (n_beats, dist["published"], dist["ibi"]))

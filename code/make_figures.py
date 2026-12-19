@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the four figures of the report.
+"""Draw the five figures of the report.
 
 Usage
 -----
@@ -7,13 +7,15 @@ Usage
 
 The default output folder is ../report/figures. Takes about one minute.
 
-    fig1_summary.png   agreement with the published offsets, drift within a window, and the
-                       gap between the two device clocks
-    fig2_overlay.png   watch signal and 12-lead lead I overlaid for one window, at the
-                       published offset and at the IBI offset
-    fig3_steps.png     per-beat offsets of the six windows where a step fits best
-    fig4_drift.png     distribution of the drift rate within a window, and each window's
-                       rate against its standard error
+    fig1_peak_refinement.png   three watch R-peaks at 128 Hz, with the parabola that refines
+                               each peak time, and the 12-lead signal for comparison
+    fig2_summary.png           agreement with the published offsets, mean offset by time in
+                               the window, and the gap between the two device clocks
+    fig3_overlay.png           watch signal and 12-lead lead I overlaid for one window, at
+                               the published offset and at the IBI offset
+    fig4_steps.png             per-beat offsets of the six windows where a step fits best
+    fig5_drift.png             distribution of the drift rate within a window, and each
+                               window's rate against its standard error
 """
 import os
 import sys
@@ -30,7 +32,7 @@ import wfdb
 
 import sync_pipeline as sp
 from checks import drift_distribution, find_steps
-from report_numbers import OVERLAY_SPAN, OVERLAY_WINDOW, overlay_distances, pooled_drift
+from report_numbers import OVERLAY_SPAN, OVERLAY_WINDOW, binned_offsets, overlay_distances, pooled_drift
 from run_alignment import CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, align_dataset
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,27 +57,98 @@ def panel_letter(ax, letter):
     ax.text(-0.18, 1.02, letter, transform=ax.transAxes, fontsize=10, fontweight="bold", va="bottom", ha="left")
 
 
+# The window drawn in Figure 1: among the windows flagged reliable, recorded before exercise and
+# without a step, the one whose residual SD is nearest the median of those windows.
+REFINEMENT_WINDOW = "P20_watch_08_pre_exercise"
+REFINEMENT_SHIFTS = (-0.4, 0.0, 0.4)        # wanted position of the peak, in samples from the largest sample
+
+
+def figure_refinement(dataset_dir, table, details, window=REFINEMENT_WINDOW, shifts=REFINEMENT_SHIFTS):
+    """Figure 1: parabolic refinement of three watch R-peaks, with the 12-lead signal for comparison.
+
+    The three beats are the paired beats between 5 and 25 s of the window whose refined peak lies
+    nearest ``shifts`` (in samples) from the largest sample.
+    """
+    row = table.set_index("watch_record").loc[window]
+    fit = details["fits"][window]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        xw = wfdb.rdrecord(os.path.join(dataset_dir, row.participant, window)).p_signal[:, 0]
+        rec = wfdb.rdrecord(os.path.join(dataset_dir, row.participant, row.reference_record))
+    yw = sp._prep(xw, FS_WATCH)
+    yr = sp._prep(rec.p_signal[:, rec.sig_name.index(REFERENCE_LEAD)], FS_REF)
+    t_ref = (np.arange(len(yr)) + 1) / FS_REF                # end-of-sample time stamps
+
+    tp, op = details["pairs"][window]
+    x = (tp - 1.0 / FS_WATCH) * FS_WATCH                     # refined peak position, in samples
+    largest = np.round(x).astype(int)
+    d = x - largest                                           # refined minus largest sample, in samples
+    ok = (tp >= 5) & (tp <= 25)
+    chosen = [int(np.flatnonzero(ok)[np.argmin(np.abs(d[ok] - s))]) for s in shifts]
+
+    ms = 1e3 / FS_WATCH
+    span = 4                                                  # samples drawn either side of the largest
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.9), sharey=True, constrained_layout=True)
+    titles = ("Peak before the largest sample", "Peak near the largest sample", "Peak after the largest sample")
+    info = []
+    for ax, b, title, letter in zip(axs, chosen, titles, "abc"):
+        i = largest[b]
+        k = np.arange(-span, span + 1)
+        seg = yw[i + k]
+        lo, hi = seg.min(), yw[i]
+        z = (seg - lo) / (hi - lo)
+
+        # 12-lead signal on the window's time axis, placed by the window's fitted line
+        offset = fit["offset"] + fit["slope"] * tp[b]
+        rel = 1e3 * (t_ref - offset - (i + 1) / FS_WATCH)     # ms from the largest watch sample
+        m = np.abs(rel) <= (span + 0.3) * ms
+        zr = (yr[m] - yr[m].min()) / (yr[m].max() - yr[m].min())
+        ref_peak = 1e3 * (tp[b] + op[b] - offset - (i + 1) / FS_WATCH)
+
+        # parabola through the largest sample and its two neighbours
+        a2, a1, a0 = np.polyfit([-1, 0, 1], z[span - 1:span + 2], 2)
+        xx = np.linspace(-1.35, 1.35, 100)
+        top = a0 + a1 * d[b] + a2 * d[b] ** 2
+
+        ax.plot(rel[m], zr, color=GREY, lw=1.0, zorder=1, label="12-lead lead I (500 Hz)")
+        ax.plot(k * ms, z, color=BLUE, lw=0.6, alpha=0.5, zorder=2)
+        ax.scatter(k * ms, z, s=16, color=BLUE, zorder=4, label="watch sample (128 Hz)")
+        ax.plot(xx * ms, a0 + a1 * xx + a2 * xx ** 2, color=VERMILION, lw=1.4, zorder=3,
+                label="parabola through three samples")
+        ax.plot([d[b] * ms] * 2, [-0.06, top], color=VERMILION, lw=1.0, ls=(0, (4, 1.5)), zorder=3,
+                label="refined watch R-peak")
+        ax.scatter([ref_peak], [1.13], marker="v", s=28, color=DARK, zorder=5, label="12-lead R-peak")
+        ax.set_title(title)
+        ax.set_xticks(np.arange(-4, 5, 2) * ms)                # every second sample is labelled
+        ax.set_xticklabels([("%.1f" % v).replace("-", "\u2212") if v else "0" for v in np.arange(-4, 5, 2) * ms])
+        ax.set_xticks(np.arange(-4, 5) * ms, minor=True)       # one tick per watch sample
+        ax.set_yticks([0, 0.5, 1])
+        ax.set_xlim(-(span + 0.3) * ms, (span + 0.3) * ms)
+        ax.set_ylim(-0.06, 1.42)
+        ax.set_xlabel("Time from largest watch sample (ms)")
+        ax.text(0.03, 0.97, "refined watch peak: %s ms\n12-lead peak: %s ms"
+                % tuple(("%+.1f" % v).replace("-", "\u2212") for v in (d[b] * ms, ref_peak)),
+                transform=ax.transAxes, ha="left", va="top", fontsize=7, color="#333333")
+        panel_letter(ax, letter)
+        info.append((float(tp[b]), float(d[b]), float(d[b] * ms), float(ref_peak)))
+    axs[0].set_ylabel("Amplitude (normalised)")
+    handles, labels = axs[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncol=3, handletextpad=0.4, columnspacing=1.5)
+    fig.refinement_info = info
+    return fig
+
+
 def figure_summary(table, details):
-    """Figure 1: three panels."""
+    """Figure 2: three panels."""
     ibi = table.sync_status == "ibi_matching"
     T = table[ibi]
     diff = table.ibi_minus_published_ms[ibi & table.published_alignment_reliable]
 
-    # per-beat offsets of every IBI-synchronised window, centred within the window, with the
-    # steps in the sample timeline taken out (second stage)
+    # mean per-beat offset by time in the window, with the steps in the sample timeline taken out
+    # (second stage); the first second is its own bin, and intervals come from resampling participants
     pairs = details["pairs_second_stage"]
-    t_all, o_all = [], []
-    for w in T.watch_record:
-        tp, op = pairs[w]
-        if len(tp) >= 5:
-            t_all.append(tp - tp.mean())
-            o_all.append(1e3 * (op - op.mean()))
-    t_all, o_all = np.concatenate(t_all), np.concatenate(o_all)
-    edges = np.linspace(-15, 15, 11)
-    mid = 0.5 * (edges[1:] + edges[:-1])
-    idx = np.clip(np.digitize(t_all, edges) - 1, 0, 9)
-    mean = np.array([o_all[idx == i].mean() for i in range(10)])
-    sem = np.array([o_all[idx == i].std() / np.sqrt((idx == i).sum()) for i in range(10)])
+    bins, t_zero = binned_offsets(T, pairs)
+    mid = 0.5 * (bins.from_s + bins.to_s).values
     est, se, _, _ = pooled_drift(T, pairs)
 
     fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.7), constrained_layout=True)
@@ -84,23 +157,30 @@ def figure_summary(table, details):
     ax.hist(diff, bins=np.arange(-6, 6.01, 0.25), color=BLUE, alpha=0.9)
     ax.set_xlabel("IBI offset \u2212 published offset (ms)")
     ax.set_ylabel("Windows")
-    ax.set_title("Offsets agree to under 1 ms")
+    ax.set_title("Difference from published offset")
     ax.set_xlim(-6, 6)
     ax.annotate("%d windows\nSD %.2f ms" % (len(diff), diff.std()), xy=(0.97, 0.95), xycoords="axes fraction",
                 ha="right", va="top", fontsize=8, color="#333333")
 
     ax = axs[1]
     ax.axhline(0, color="#BBBBBB", lw=0.6, zorder=0)
-    ax.errorbar(mid, mean, yerr=1.96 * sem, fmt="o", ms=3.5, color=BLUE, elinewidth=0.9, capsize=0)
-    xx = np.array([-15, 15])
-    ax.plot(xx, est * 1e-3 * xx, color=GREY, lw=1.0, ls="--")
-    ax.annotate("pooled slope\n%.1f \u00b1 %.1f ppm" % (est, se), xy=(9, est * 1e-3 * 9), xytext=(0.5, 0.2),
-                fontsize=8, color="#333333", arrowprops=dict(arrowstyle="-", color=GREY, lw=0.6))
-    ax.set_xlabel("Time from window centre (s)")
-    ax.set_ylabel("Offset change (ms)")
-    ax.set_title("Drift within a window is tiny")
-    ax.set_ylim(-0.35, 0.35)
-    ax.set_xlim(-16, 16)
+    err = np.vstack([bins.mean_ms - bins.lo_ms, bins.hi_ms - bins.mean_ms])
+    ax.errorbar(mid[1:], bins.mean_ms[1:], yerr=err[:, 1:], fmt="o", ms=3.5, color=BLUE, elinewidth=0.9, capsize=0)
+    ax.errorbar(mid[:1], bins.mean_ms[:1], yerr=err[:, :1], fmt="o", ms=4, mfc="white", mec=BLUE, ecolor=BLUE,
+                elinewidth=0.9, capsize=0)
+    xx = np.array([0, 30])
+    ax.plot(xx, est * 1e-3 * (xx - t_zero), color=GREY, lw=1.0, ls="--")
+    ax.annotate("first second", xy=(mid[0] + 0.5, bins.mean_ms[0]), xytext=(4.5, bins.mean_ms[0] - 0.12),
+                fontsize=8, color="#333333", va="center", arrowprops=dict(arrowstyle="-", color=GREY, lw=0.6))
+    ax.annotate("pooled slope\n%.1f \u00b1 %.1f ppm" % (est, se), xy=(22, est * 1e-3 * (22 - t_zero)), xytext=(13.5, 0.28),
+                fontsize=8, color="#333333", va="center", arrowprops=dict(arrowstyle="-", color=GREY, lw=0.6))
+    ax.set_xlabel("Time in watch window (s)")
+    ax.set_ylabel("Mean offset about window mean (ms)")
+    ax.set_title("Mean offset by time in window")
+    ax.set_ylim(-0.75, 0.38)
+    ax.set_yticks([-0.6, -0.4, -0.2, 0, 0.2])
+    ax.set_xlim(-1, 31)
+    ax.set_xticks([0, 10, 20, 30])
 
     ax = axs[2]
     number = T.participant.str[1:].astype(int)
@@ -110,7 +190,7 @@ def figure_summary(table, details):
         ax.scatter(number[m] + dx, T.clock_gap_s[m], s=7, marker=marker, color=colour, alpha=0.6, linewidths=0, label=label)
     ax.set_xlabel("Participant")
     ax.set_ylabel("Offset \u2212 clock-stamp offset (s)")
-    ax.set_title("Device clocks up to %.0f s apart" % T.groupby("reference_record").clock_gap_s.median().max())
+    ax.set_title("Offset against device clocks")
     ax.set_xticks([1, 8, 16, 24, 32])
     ax.set_ylim(-8, 82)
     ax.set_xlim(0, 33)
@@ -122,7 +202,7 @@ def figure_summary(table, details):
 
 
 def figure_overlay(dataset_dir, table, details, window=OVERLAY_WINDOW, span=OVERLAY_SPAN):
-    """Figure 2: one window overlaid on lead I at the published offset and at the IBI offset."""
+    """Figure 3: one window overlaid on lead I at the published offset and at the IBI offset."""
     row = table.set_index("watch_record").loc[window]
     fit = details["fits"][window]
     with warnings.catch_warnings():
@@ -166,7 +246,7 @@ def figure_overlay(dataset_dir, table, details, window=OVERLAY_WINDOW, span=OVER
 
 
 def figure_steps(table, details, n_panels=6, steps=None):
-    """Figure 3: per-beat offsets of the windows where a step fits best."""
+    """Figure 4: per-beat offsets of the windows where a step fits best."""
     M, offsets, _ = steps if steps is not None else find_steps(table, details)
     S = M[M.is_step].sort_values("bic_gain", ascending=False).head(n_panels)
     fig, axs = plt.subplots(2, 3, figsize=(7.2, 4.0), sharex=True, sharey=True, constrained_layout=True)
@@ -192,7 +272,7 @@ def figure_steps(table, details, n_panels=6, steps=None):
 
 
 def figure_drift(table, details, steps=None, core_limit=100.0):
-    """Figure 4: the drift rate within a window, one value per window.
+    """Figure 5: the drift rate within a window, one value per window.
 
     Each rate is the slope of a line through the per-beat offsets of one window, so it uses
     the beats of that window only."""
@@ -211,8 +291,7 @@ def figure_drift(table, details, steps=None, core_limit=100.0):
         patch.set_hatch("////")
     ax.set_xlabel("Drift rate within a window (ppm)")
     ax.set_ylabel("Windows")
-    ax.set_title(("One mode, near %.0f ppm" % np.median(d)).replace("-", "\u2212") if len(D["main_modes"]) == 1
-                 else "Drift rate within a window")
+    ax.set_title("Drift rate within a window")
     ax.set_xlim(-core_limit, core_limit)
     ax.legend(loc="upper left")
     ax.annotate("%d windows beyond\n\u00b1%.0f ppm not shown" % ((~inside).sum(), core_limit), xy=(0.98, 0.95),
@@ -227,7 +306,7 @@ def figure_drift(table, details, steps=None, core_limit=100.0):
                label="step in window", zorder=3)
     ax.set_xlabel("Drift rate within a window (ppm)")
     ax.set_ylabel("Standard error of the drift rate (ppm)")
-    ax.set_title("Steep slopes are steps or noisy windows")
+    ax.set_title("Drift rate and its standard error")
     ax.set_xlim(d.min() - 30, d.max() + 30)
     ax.set_ylim(0, 1.05 * se.max())
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, handlelength=1.6, columnspacing=1.0,
@@ -243,10 +322,11 @@ def main(dataset_dir, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     table, details = align_dataset(dataset_dir)
     steps = find_steps(table, details)
-    for name, fig in (("fig1_summary.png", figure_summary(table, details)),
-                      ("fig2_overlay.png", figure_overlay(dataset_dir, table, details)),
-                      ("fig3_steps.png", figure_steps(table, details, steps=steps)),
-                      ("fig4_drift.png", figure_drift(table, details, steps=steps))):
+    for name, fig in (("fig1_peak_refinement.png", figure_refinement(dataset_dir, table, details)),
+                      ("fig2_summary.png", figure_summary(table, details)),
+                      ("fig3_overlay.png", figure_overlay(dataset_dir, table, details)),
+                      ("fig4_steps.png", figure_steps(table, details, steps=steps)),
+                      ("fig5_drift.png", figure_drift(table, details, steps=steps))):
         path = os.path.join(out_dir, name)
         fig.savefig(path)
         plt.close(fig)

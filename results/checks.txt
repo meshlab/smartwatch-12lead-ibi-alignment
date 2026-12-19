@@ -130,10 +130,56 @@ TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW
   29.00 to 29.85 s    714      +0.03         1.08     1.00
   relative variance fitted to the bins before 15 s: 1 + 730 exp(-t / 0.13 s) + 3.25 exp(-t / 3.8 s); the weights use 1 + 650 exp(-t / 0.13 s) + 2.7 exp(-t / 4.2 s)
   earliest watch beat in any window: 0.31 s; windows with a watch beat in the first second: 585 of 643
+  common curve: mean residual by time in the window, with a 95% interval from resampling participants
+     0.30 to  0.40 s: -1.53 ms (-2.29 to -0.84)
+     0.40 to  0.50 s: -1.09 ms (-1.81 to -0.38)
+     0.50 to  0.60 s: -0.53 ms (-0.93 to -0.15)
+     0.60 to  0.80 s: +0.05 ms (-0.17 to +0.25)
+     0.80 to  1.00 s: -0.20 ms (-0.36 to -0.06)
+     1.00 to  1.50 s: +0.06 ms (-0.02 to +0.14)
+    28.00 to 29.00 s: +0.00 ms (-0.04 to +0.05)
+    29.00 to 29.85 s: +0.03 ms (-0.03 to +0.09)
+  mean residual in the first 0.6 s by participant: negative in 27 of 32; median -0.81 ms, range -5.31 to 1.14 ms
+  root mean square of the residual before and after subtracting the common curve, fitted without the participant being corrected:
+     0.30 to  0.50 s:   160 beats, 3.06 ms before, 2.81 ms after
+     0.50 to  0.80 s:   262 beats, 1.53 ms before, 1.52 ms after
+     0.80 to  3.00 s:  1871 beats, 1.02 ms before, 1.02 ms after
+     3.00 to 28.00 s: 21459 beats, 0.73 ms before, 0.73 ms after
+    28.00 to 29.85 s:  1567 beats, 0.76 ms before, 0.76 ms after
+  last 0.16 s of the window (29.70 to 29.86 s): 115 beats, mean -0.18 ms (-0.41 to -0.01)
   control: 12-lead lead I at 128 Hz, cut to 30 s at each window's position and processed alone; beat time minus the time from processing the whole recording, by distance from the nearer end of the cut (25812 beats):
     0.15 to 0.30 s:   118 beats, SD 0.107 ms, largest 0.59 ms
     0.30 to 0.50 s:   341 beats, SD 0.047 ms, largest 0.41 ms
     0.50 to 1.00 s:   890 beats, SD 0.032 ms, largest 0.56 ms
     1.00 to 2.00 s:  1770 beats, SD 0.012 ms, largest 0.16 ms
     2.00 to 15.00 s: 22693 beats, SD 0.001 ms, largest 0.04 ms
+
+TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERIOD
+  paired beats: 23429, from 631 windows without a step, from 2 s into the window on; SD of the residual 0.73 ms
+  watch signal (one sample is 7.81 ms): mean residual (12-lead minus watch, ms) by position of the refined peak
+    position (samples from the largest sample)   beats    mean    95% interval
+    -0.5 to -0.4                                 2244  -0.139   -0.187 to -0.091
+    -0.4 to -0.3                                 2399  -0.110   -0.143 to -0.078
+    -0.3 to -0.2                                 2505  -0.105   -0.129 to -0.081
+    -0.2 to -0.1                                 2539  -0.035   -0.062 to -0.007
+    -0.1 to +0.0                                 2556  +0.046   +0.013 to +0.083
+    +0.0 to +0.1                                 2424  +0.081   +0.044 to +0.118
+    +0.1 to +0.2                                 2376  +0.131   +0.104 to +0.163
+    +0.2 to +0.3                                 2366  +0.110   +0.073 to +0.146
+    +0.3 to +0.4                                 2161  +0.061   +0.037 to +0.090
+    +0.4 to +0.5                                 1859  -0.050   -0.098 to -0.004
+    amplitude of a sinusoid with a period of one sample: 0.131 ms (95% of resamples 0.112 to 0.153); whole-sample times would be out by up to 3.91 ms
+  12-lead signal (one sample is 2.00 ms): mean residual (12-lead minus watch, ms) by position of the refined peak
+    position (samples from the largest sample)   beats    mean    95% interval
+    -0.5 to -0.4                                 2291  +0.015   -0.016 to +0.045
+    -0.4 to -0.3                                 2393  +0.027   -0.004 to +0.062
+    -0.3 to -0.2                                 2404  +0.000   -0.027 to +0.027
+    -0.2 to -0.1                                 2422  +0.001   -0.022 to +0.022
+    -0.1 to +0.0                                 2354  +0.002   -0.021 to +0.024
+    +0.0 to +0.1                                 2388  -0.030   -0.065 to +0.001
+    +0.1 to +0.2                                 2362  +0.001   -0.024 to +0.026
+    +0.2 to +0.3                                 2385  -0.036   -0.066 to -0.008
+    +0.3 to +0.4                                 2232  +0.027   +0.001 to +0.052
+    +0.4 to +0.5                                 2198  -0.004   -0.026 to +0.018
+    amplitude of a sinusoid with a period of one sample: 0.017 ms (95% of resamples 0.007 to 0.031); whole-sample times would be out by up to 1.00 ms
 

@@ -35,6 +35,10 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
   without a step. The results table and the report use these offsets.
 - **Watch beats in the first second of a window are timed less well,** by a factor of up to
   about 7 in SD at 0.3 to 0.4 s. Beats are weighted by their time in the window in every fit.
+  The drift estimate does not depend on those beats: it is -6.1, -6.0 and -6.3 ppm with the first
+  1, 2 and 4 s of each window left out.
+  A common correction of the mean error (about -1.5 ms at 0.3 to 0.4 s) was tested and not
+  applied: it removes the bias but very little of the scatter.
 - **The 12-lead signal is interrupted in two recordings.** P05 after exercise lost 4.9 s at
   264.5 s. P18 after exercise is flat from 194.3 to 196.7 s but lost no time.
 - **Between windows, only the 1 s clock stamps tie the two devices together.** They give a rate
@@ -52,10 +56,10 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 | `code/report_numbers.py` | Prints every number quoted in the report's Results |
 | `code/checks.py` | Controls and robustness checks on the real data |
 | `code/control_synthetic.py` | Control on simulated data with known offsets (needs no dataset) |
-| `code/make_figures.py` | Draws the four figures of the report |
+| `code/make_figures.py` | Draws the five figures of the report |
 | `results/ibi_vs_published_alignment.csv` | One row per watch window (647 rows) |
 | `results/*.txt` | Output of `report_numbers.py`, `checks.py` and `control_synthetic.py` |
-| `report/` | The report: LaTeX source (`report.tex`), BibTeX references (`references.bib`), PDF and the four figures (`figures/`) |
+| `report/` | The report: LaTeX source (`report.tex`), BibTeX references (`references.bib`), PDF and the five figures (`figures/`) |
 
 ## Running it
 
@@ -91,7 +95,13 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 
 1. Both signals are filtered at 0.5 to 40 Hz with a 50 Hz notch. R-peaks are detected with the
    NeuroKit2 default method at each signal's own rate (watch 128 Hz, 12-lead lead I 500 Hz) and
-   refined with a three-point parabola.
+   refined with a three-point parabola (Figure 1 of the report). With whole-sample watch times
+   instead, paired beats would scatter about the fitted line by 2.31 ms, against 0.49 ms.
+   The refined time depends only slightly on where the peak falls within the sample period
+   (amplitude 0.13 ms for the watch, 0.02 ms for the 12-lead signal). The fit treats each sample
+   as an instantaneous value at its timestamp; if a device instead averages over the preceding
+   sample period, every offset changes by a constant (+3.9, -1.0 or +2.9 ms for the watch, the
+   12-lead recorder or both), which no relative result depends on.
 2. Every run of 20 consecutive IBIs in a window is matched, by Euclidean distance, against every
    run in the whole 12-lead recording. At least three runs must agree on the offset within
    10 ms. Runs of 10 and then 6 are tried if runs of 20 fail.

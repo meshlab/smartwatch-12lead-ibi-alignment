@@ -23,3 +23,6 @@ smartwatch-and-12-lead-ecg*/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Private working files, never committed
+/private/

@@ -24,6 +24,8 @@ Checks (names for --only):
                    and flat stretches in the 12-lead signal
     window_start   timing error of a watch beat against its time in the window, and the
                    weights that follow from it
+    subsample      timing error of a beat against the position of its R-peak within the
+                   sample period, for the watch and for the 12-lead signal
 
 The default output is ../results/checks.txt (the text is also printed).
 All checks together take about nine minutes.
@@ -42,12 +44,13 @@ import wfdb
 from scipy import stats
 
 import sync_pipeline as sp
-from run_alignment import CONV, FS_REF, REFERENCE_LEAD, WINDOW_S, align_dataset, read_signal, watch_beat_weight
+from run_alignment import (CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, WINDOW_S, align_dataset, read_signal,
+                           watch_beat_weight)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "checks.txt")
 ALL = ("mismatched", "degraded", "leave_one_out", "leads", "fiducial", "steps", "clock_rate", "interruptions",
-       "window_start")
+       "window_start", "subsample")
 
 
 def window_centre_offset(fit):
@@ -547,12 +550,63 @@ def cut_control(dataset_dir, table, details, fs=128.0):
     return np.concatenate(t_in), np.concatenate(diff)
 
 
+def common_warp(t, res, who, edges, say, n_boot=4000, seed=13):
+    """Is the mean timing error at the start of a window the same from window to window, so that
+    one curve could correct it?
+
+    ``t`` is the time of each paired beat in its window (s), ``res`` its residual about the
+    window's fit (ms) and ``who`` its participant. The mean residual in each time bin is the
+    common curve. Its interval comes from resampling participants. The curve is then fitted
+    without each participant in turn and subtracted from that participant's beats, to see how
+    much of the error a common curve removes. Nothing is corrected in the results.
+    """
+    people = sorted(set(who))
+    group = np.array([people.index(p) for p in who])
+    nb = len(edges) - 1
+    idx = np.digitize(t, edges) - 1
+    ok = (idx >= 0) & (idx < nb)
+    total, count = np.zeros((len(people), nb)), np.zeros((len(people), nb))
+    np.add.at(total, (group[ok], idx[ok]), res[ok])
+    np.add.at(count, (group[ok], idx[ok]), 1)
+    rng = np.random.default_rng(seed)
+    boot = np.array([total[i].sum(0) / count[i].sum(0) for i in rng.integers(0, len(people), (n_boot, len(people)))])
+    lo, hi = np.percentile(boot, [2.5, 97.5], axis=0)
+    say("  common curve: mean residual by time in the window, with a 95% interval from resampling participants")
+    for k in range(nb):
+        if edges[k + 1] <= 1.5 or edges[k] >= 28:
+            say("    %5.2f to %5.2f s: %+.2f ms (%+.2f to %+.2f)"
+                % (edges[k], edges[k + 1], total[:, k].sum() / count[:, k].sum(), lo[k], hi[k]))
+    first = t < 0.6
+    by_person = pd.Series(res[first]).groupby(who[first]).mean()
+    say("  mean residual in the first 0.6 s by participant: negative in %d of %d; median %.2f ms, range %.2f to %.2f ms"
+        % ((by_person < 0).sum(), len(by_person), by_person.median(), by_person.min(), by_person.max()))
+    corrected = res.copy()
+    for g in range(len(people)):
+        rest = np.arange(len(people)) != g
+        curve = total[rest].sum(0) / np.maximum(count[rest].sum(0), 1)
+        m = ok & (group == g)
+        corrected[m] = res[m] - curve[idx[m]]
+    say("  root mean square of the residual before and after subtracting the common curve, fitted without the "
+        "participant being corrected:")
+    for a, b in ((0.3, 0.5), (0.5, 0.8), (0.8, 3.0), (3.0, 28.0), (28.0, 29.85)):
+        m = ok & (t >= a) & (t < b)
+        say("    %5.2f to %5.2f s: %5d beats, %.2f ms before, %.2f ms after"
+            % (a, b, m.sum(), np.sqrt((res[m] ** 2).mean()), np.sqrt((corrected[m] ** 2).mean())))
+    last = (t >= 29.7) & (t < 29.86)
+    if last.sum() > 20:
+        g_last = pd.Series(res[last]).groupby(who[last])
+        means = np.array([np.concatenate([g_last.get_group(p).values for p in rng.choice(list(g_last.groups), len(g_last.groups))]).mean()
+                          for _ in range(2000)])
+        say("  last 0.16 s of the window (29.70 to 29.86 s): %d beats, mean %+.2f ms (%+.2f to %+.2f)"
+            % (last.sum(), res[last].mean(), *np.percentile(means, [2.5, 97.5])))
+
+
 def check_window_start(dataset_dir, table, details, say):
     """How the timing error of a watch beat depends on how far into the window it falls,
     and the weights that follow from it (run_alignment.watch_beat_weight)."""
     from scipy import optimize
     import run_alignment as ra
-    t_all, res_all, z_all = [], [], []
+    t_all, res_all, z_all, who_all = [], [], [], []
     for r in table[table.sync_status == "ibi_matching"].itertuples():
         t, o = per_beat_offsets(details, r.watch_record, r.reference_record)
         if len(t) < 16:
@@ -571,7 +625,8 @@ def check_window_start(dataset_dir, table, details, say):
         t_all.append(t[keep])
         res_all.append(res[keep])
         z_all.append(res[keep] / scale)
-    t, res, z = map(np.concatenate, (t_all, res_all, z_all))
+        who_all.append(np.full(keep.sum(), r.participant, dtype=object))
+    t, res, z, who = map(np.concatenate, (t_all, res_all, z_all, who_all))
     v_ref = (z[(t > 8) & (t < 22)] ** 2).mean()
     say("  paired beats within 10 ms of their window's fit: %d in %d windows. Relative SD is the root mean square of a "
         "beat's residual, scaled by its window's robust SD at 8 to 22 s, relative to beats at 8 to 22 s" % (len(t), len(t_all)))
@@ -596,6 +651,7 @@ def check_window_start(dataset_dir, table, details, say):
     firsts = [details["beats_watch"][w].min() for w in by_window.index[by_window.sync_status == "ibi_matching"]]
     say("  earliest watch beat in any window: %.2f s; windows with a watch beat in the first second: %d of %d"
         % (min(firsts), sum(f < 1 for f in firsts), len(firsts)))
+    common_warp(t, res, who, np.array(edges), say)
     tc, dc = cut_control(dataset_dir, table, details)
     edge = np.minimum(tc, WINDOW_S - tc)
     say("  control: 12-lead lead I at 128 Hz, cut to 30 s at each window's position and processed alone; beat time minus "
@@ -678,6 +734,61 @@ def check_interruptions(dataset_dir, table, details, say, leads=("I", "II", "V1"
                 % (ref, a, b, " and ".join(sorted(kinds)), where, pause, gap, across))
 
 
+def check_subsample(table, details, say, after_s=2.0, n_bins=10, n_boot=4000, seed=9):
+    """Does the timing of a beat depend on where its R-peak falls within the sample period?
+
+    A three-point parabola recovers the peak of a parabola exactly, wherever the peak falls
+    between samples. A real R-peak is not a parabola, so some error that depends on that
+    position is expected. For every paired beat from ``after_s`` seconds on, in windows without
+    a step, the residual of its offset (12-lead minus watch) about the window's line is set
+    against the position of the refined peak, in samples from the largest sample, in the watch
+    signal and in the 12-lead signal. Intervals come from resampling participants.
+    """
+    rows = []
+    for r in table[(table.sync_status == "ibi_matching") & table.step_kind.isna()].itertuples():
+        tp, op = details["pairs"][r.watch_record]
+        m = tp >= after_s
+        if m.sum() < 8:
+            continue
+        tp, op = tp[m], op[m]
+        res = 1e3 * (op - np.polyval(np.polyfit(tp, op, 1), tp))
+        xw = (tp - 1.0 / FS_WATCH) * FS_WATCH
+        xr = (tp + op - 1.0 / FS_REF) * FS_REF
+        rows += [(r.participant, a, b, c) for a, b, c in zip(xw - np.round(xw), xr - np.round(xr), res)]
+    S = pd.DataFrame(rows, columns=["participant", "watch", "ref", "res"])
+    group = pd.factorize(S.participant, sort=True)[0]
+    n_groups = group.max() + 1
+    members = [np.flatnonzero(group == k) for k in range(n_groups)]
+    rng = np.random.default_rng(seed)
+    edges = np.linspace(-0.5, 0.5, n_bins + 1)
+    say("  paired beats: %d, from %d windows without a step, from %.0f s into the window on; SD of the residual %.2f ms"
+        % (len(S), table[(table.sync_status == "ibi_matching") & table.step_kind.isna()].shape[0], after_s, S.res.std()))
+    for col, label, fs in (("watch", "watch signal", FS_WATCH), ("ref", "12-lead signal", FS_REF)):
+        idx = np.clip(np.digitize(S[col].values, edges) - 1, 0, n_bins - 1)
+        total, count = np.zeros((n_groups, n_bins)), np.zeros((n_groups, n_bins))
+        np.add.at(total, (group, idx), S.res.values)
+        np.add.at(count, (group, idx), 1)
+        boot = np.array([total[i].sum(0) / count[i].sum(0) for i in rng.integers(0, n_groups, (n_boot, n_groups))])
+        lo, hi = np.percentile(boot, [2.5, 97.5], axis=0)
+        say("  %s (one sample is %.2f ms): mean residual (12-lead minus watch, ms) by position of the refined peak"
+            % (label, 1e3 / fs))
+        say("    position (samples from the largest sample)   beats    mean    95% interval")
+        for k in range(n_bins):
+            say("    %+.1f to %+.1f                               %6d  %+.3f   %+.3f to %+.3f"
+                % (edges[k], edges[k + 1], count[:, k].sum(), total[:, k].sum() / count[:, k].sum(), lo[k], hi[k]))
+        X = np.vstack([np.sin(2 * np.pi * S[col].values), np.cos(2 * np.pi * S[col].values), np.ones(len(S))]).T
+
+        def amplitude(sel):
+            b = np.linalg.lstsq(X[sel], S.res.values[sel], rcond=None)[0]
+            return float(np.hypot(b[0], b[1]))
+
+        resampled = [amplitude(np.concatenate([members[k] for k in rng.integers(0, n_groups, n_groups)]))
+                     for _ in range(1000)]
+        say("    amplitude of a sinusoid with a period of one sample: %.3f ms (95%% of resamples %.3f to %.3f); "
+            "whole-sample times would be out by up to %.2f ms"
+            % (amplitude(np.arange(len(S))), *np.percentile(resampled, [2.5, 97.5]), 0.5e3 / fs))
+
+
 def main(dataset_dir, out_txt, only):
     buf = io.StringIO()
 
@@ -695,7 +806,8 @@ def main(dataset_dir, out_txt, only):
         steps="STEPS WITHIN A WINDOW",
         clock_rate="RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS",
         interruptions="CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL",
-        window_start="TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW")
+        window_start="TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW",
+        subsample="TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERIOD")
     for name in only:
         t0 = time.time()
         say(titles[name])
@@ -717,6 +829,8 @@ def main(dataset_dir, out_txt, only):
             check_interruptions(dataset_dir, table, details, say)
         elif name == "window_start":
             check_window_start(dataset_dir, table, details, say)
+        elif name == "subsample":
+            check_subsample(table, details, say)
         print("  (%.0f s)" % (time.time() - t0), flush=True)
         say()
 
