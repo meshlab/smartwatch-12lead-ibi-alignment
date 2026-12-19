@@ -26,6 +26,9 @@ Checks (names for --only):
                    weights that follow from it
     subsample      timing error of a beat against the position of its R-peak within the
                    sample period, for the watch and for the 12-lead signal
+    weights        the whole alignment repeated with equal weights for all watch beats
+    scatter        scatter of the paired beats about the fit, on one definition, by group of
+                   windows, and with whole-sample watch times
 
 The default output is ../results/checks.txt (the text is also printed).
 All checks together take about nine minutes.
@@ -50,7 +53,7 @@ from run_alignment import (CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, WINDOW_S, ali
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "checks.txt")
 ALL = ("mismatched", "degraded", "leave_one_out", "leads", "fiducial", "steps", "clock_rate", "interruptions",
-       "window_start", "subsample")
+       "window_start", "subsample", "weights", "scatter")
 
 
 def window_centre_offset(fit):
@@ -210,6 +213,11 @@ def check_fiducial(dataset_dir, table, say):
         d = t.ibi_minus_published_ms[rel]
         say("  %s timing, difference from published offset on %d reliable windows: median %+.2f ms, SD %.2f ms"
             % (name, rel.sum(), d.median(), d.std()))
+    for w in base.index[sel & (base.sync_status == "neighbour_refined")]:
+        say("  %s, located by the fallback: watch beats paired %d with R-peak timing and %d with downward timing (%s); "
+            "offset with downward timing minus offset with R-peak timing %+.1f ms"
+            % (w, base.neighbour_score[w], other.neighbour_score[w], other.sync_status[w],
+               1e3 * (other.ibi_offset_s[w] - base.ibi_offset_s[w])))
 
 
 # --------------------------------------------------------------------------------------
@@ -730,8 +738,10 @@ def check_interruptions(dataset_dir, table, details, say, leads=("I", "II", "V1"
                     pre, post = pre[np.abs(pre - np.median(pre)) < 15], post[np.abs(post - np.median(post)) < 15]
                     across = "%+.2f +- %.2f ms" % (post.mean() - pre.mean(),
                                                     np.sqrt(post.var(ddof=1) / len(post) + pre.var(ddof=1) / len(pre)))
-            say("    %s: %.2f to %.2f s (%s); %s; %.1f s without a beat; clock gap %s; offset across it %s"
-                % (ref, a, b, " and ".join(sorted(kinds)), where, pause, gap, across))
+            seg = X[(t >= a) & (t <= b)]
+            size = "; largest excursion %.0f mV" % np.abs(seg - np.median(X, axis=0)).max() if "transient" in kinds else ""
+            say("    %s: %.2f to %.2f s (%s)%s; %s; %.1f s without a beat; clock gap %s; offset across it %s"
+                % (ref, a, b, " and ".join(sorted(kinds)), size, where, pause, gap, across))
 
 
 def check_subsample(table, details, say, after_s=2.0, n_bins=10, n_boot=4000, seed=9):
@@ -789,6 +799,78 @@ def check_subsample(table, details, say, after_s=2.0, n_bins=10, n_boot=4000, se
             % (amplitude(np.arange(len(S))), *np.percentile(resampled, [2.5, 97.5]), 0.5e3 / fs))
 
 
+def check_weights(dataset_dir, table, details, say):
+    """The whole alignment repeated with equal weights for all watch beats, compared with the
+    weighted alignment that the results use."""
+    from report_numbers import pooled_drift
+    plain, plain_details = align_dataset(dataset_dir, weight=None)
+    a, b = table.set_index("watch_record"), plain.set_index("watch_record").loc[table.watch_record]
+    say("  windows with the same status under both: %d of %d; IBI-synchronised %d weighted, %d with equal weights; "
+        "by the fallback %d and %d"
+        % ((a.sync_status == b.sync_status).sum(), len(a), (a.sync_status == "ibi_matching").sum(),
+           (b.sync_status == "ibi_matching").sum(), (a.sync_status == "neighbour_refined").sum(),
+           (b.sync_status == "neighbour_refined").sum()))
+    say("  windows with a step: %d weighted (%d in the sample timeline), %d with equal weights (%d)"
+        % (a.step_kind.notna().sum(), (a.step_kind == "timeline").sum(), b.step_kind.notna().sum(),
+           (b.step_kind == "timeline").sum()))
+    only_weighted = sorted(a.index[a.step_kind.notna() & b.step_kind.isna()])
+    only_plain = sorted(a.index[a.step_kind.isna() & b.step_kind.notna()])
+    say("  step found only with weights: %s; only with equal weights: %s"
+        % (", ".join(only_weighted) or "none", ", ".join(only_plain) or "none"))
+    both = (a.sync_status == "ibi_matching") & (b.sync_status == "ibi_matching") & a.step_kind.isna() & b.step_kind.isna()
+    d = 1e3 * (a.ibi_offset_s - b.ibi_offset_s)[both]
+    say("  offset, weighted minus equal weights, in the %d IBI-synchronised windows without a step under either: "
+        "mean %+.3f ms, SD %.3f ms, largest %.2f ms (%s)" % (both.sum(), d.mean(), d.std(), d.abs().max(), d.abs().idxmax()))
+    rel = both & a.published_alignment_reliable
+    say("  SD of the difference from the published offset on the %d of those flagged reliable: %.3f ms weighted, %.3f ms with "
+        "equal weights" % (rel.sum(), a.ibi_minus_published_ms[rel].std(), b.ibi_minus_published_ms[rel].std()))
+    ibi_a, ibi_b = table[table.sync_status == "ibi_matching"], plain[plain.sync_status == "ibi_matching"]
+    e1, s1, _, _ = pooled_drift(ibi_a, details["pairs_second_stage"])
+    e0, s0, _, _ = pooled_drift(ibi_b, plain_details["pairs_second_stage"], weight=None)
+    say("  pooled drift after the second stage: %.1f +- %.1f ppm weighted, %.1f +- %.1f ppm with equal weights" % (e1, s1, e0, s0))
+
+
+def check_scatter(table, details, say):
+    """Scatter of the paired beats about the fit, on one definition, for each group of windows.
+
+    The scatter of a window is the SD of its per-beat offsets about a weighted line, or about a
+    line with one step, over the paired beats within 25 ms of the window's fitted line. The fit
+    is weighted by the time of the watch beat in the window, so the SD is that of a beat of
+    weight 1, a beat in the settled part of the window. A group is summarised by the median
+    over its windows. The same windows are also fitted with whole-sample watch times, the time
+    of the largest sample in place of the refined R-peak time.
+    """
+    rows = []
+    for r in table[table.sync_status == "ibi_matching"].itertuples():
+        t, o = per_beat_offsets(details, r.watch_record, r.reference_record)
+        if len(t) < 16:
+            continue
+        m = fit_line_and_step(t, o)
+        whole = (np.round((t - 1.0 / FS_WATCH) * FS_WATCH) + 1.0) / FS_WATCH
+        m_whole = fit_line_and_step(t, o + 1e3 * (t - whole))
+        rows.append(dict(reliable=bool(r.published_alignment_reliable), step=r.step_kind if isinstance(r.step_kind, str) else "",
+                         line=m["sd_line"], with_step=m["sd_step"], whole=m_whole["sd_line"]))
+    S = pd.DataFrame(rows)
+    plain = S[S.step == ""]
+
+    def line(label, v):
+        say("  %-58s %4d windows, median %.2f ms (interquartile range %.2f to %.2f, range %.2f to %.2f)"
+            % (label, len(v), v.median(), v.quantile(0.25), v.quantile(0.75), v.min(), v.max()))
+
+    say("  scatter = SD of a window's per-beat offsets about its weighted fit, for a beat of weight 1; beats within 25 ms "
+        "of the fitted line; windows synchronised by IBI matching with 16 or more such beats: %d" % len(S))
+    line("flagged reliable, without a step", plain.line[plain.reliable])
+    line("flagged unreliable, without a step", plain.line[~plain.reliable])
+    line("all without a step", plain.line)
+    timeline = S[S.step == "timeline"]
+    line("step in the sample timeline, one offset (a line)", timeline.line)
+    line("step in the sample timeline, two offsets (line with a step)", timeline.with_step)
+    line("all without a step, with whole-sample watch times", plain.whole)
+    fb = table[table.sync_status == "neighbour_refined"].residual_sd_ms
+    say("  located by the fallback (SD about the accepted fit, beats within 10 ms of it): %d windows, %.2f to %.2f ms"
+        % (len(fb), fb.min(), fb.max()))
+
+
 def main(dataset_dir, out_txt, only):
     buf = io.StringIO()
 
@@ -807,7 +889,9 @@ def main(dataset_dir, out_txt, only):
         clock_rate="RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS",
         interruptions="CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL",
         window_start="TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW",
-        subsample="TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERIOD")
+        subsample="TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERIOD",
+        weights="EFFECT OF WEIGHTING WATCH BEATS BY THEIR TIME IN THE WINDOW",
+        scatter="SCATTER OF THE PAIRED BEATS ABOUT THE FIT")
     for name in only:
         t0 = time.time()
         say(titles[name])
@@ -831,6 +915,10 @@ def main(dataset_dir, out_txt, only):
             check_window_start(dataset_dir, table, details, say)
         elif name == "subsample":
             check_subsample(table, details, say)
+        elif name == "weights":
+            check_weights(dataset_dir, table, details, say)
+        elif name == "scatter":
+            check_scatter(table, details, say)
         print("  (%.0f s)" % (time.time() - t0), flush=True)
         say()
 

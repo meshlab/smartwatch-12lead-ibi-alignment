@@ -30,6 +30,8 @@ TIMING POINT
   offset with downward timing minus offset with R-peak timing: median -3.93 ms (|median| 3.9 ms), over 199 windows
   R-peak timing, difference from published offset on 188 reliable windows: median +0.23 ms, SD 0.63 ms
   downward timing, difference from published offset on 188 reliable windows: median -3.58 ms, SD 1.96 ms
+  P13_watch_01_post_exercise, located by the fallback: watch beats paired 26 with R-peak timing and 27 with downward timing (neighbour_refined); offset with downward timing minus offset with R-peak timing -6.3 ms
+  P17_watch_04_post_exercise, located by the fallback: watch beats paired 20 with R-peak timing and 26 with downward timing (neighbour_refined); offset with downward timing minus offset with R-peak timing -2.7 ms
 
 STEPS WITHIN A WINDOW
   windows tested: 643; BIC gain of the step model that 99.9% of step-free simulated windows stay below: 11.4
@@ -101,13 +103,13 @@ CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL
     P11_rest_post_exercise: -6.32 s between P11_watch_01_post_exercise and P11_watch_02_post_exercise; 12-lead beat intervals between the two windows: 44, 0.98 to 1.01 times the local median
   spread of the clock gap in the recordings without such a change: largest 1.42 s
   interruptions of the 12-lead signal (start and end in s; position; longest stretch without a beat; change of the clock gap from the last window that starts before it to the first that starts after it; change of the offset across it inside a window):
-    P05_rest_post_exercise: 264.47 to 264.50 s (transient); inside P05_watch_05_post_exercise; 3.8 s without a beat; clock gap -4.89 s; offset across it n/a
-    P16_rest_post_exercise: 23.05 to 23.30 s (transient); before the first window; 1.4 s without a beat; clock gap n/a; offset across it n/a
-    P18_rest_post_exercise: 107.70 to 107.72 s (transient); inside P18_watch_02_post_exercise; 0.7 s without a beat; clock gap +0.17 s; offset across it -0.40 +- 0.34 ms
+    P05_rest_post_exercise: 264.47 to 264.50 s (transient); largest excursion 33 mV; inside P05_watch_05_post_exercise; 3.8 s without a beat; clock gap -4.89 s; offset across it n/a
+    P16_rest_post_exercise: 23.05 to 23.30 s (transient); largest excursion 10 mV; before the first window; 1.4 s without a beat; clock gap n/a; offset across it n/a
+    P18_rest_post_exercise: 107.70 to 107.72 s (transient); largest excursion 6 mV; inside P18_watch_02_post_exercise; 0.7 s without a beat; clock gap +0.17 s; offset across it -0.40 +- 0.34 ms
     P18_rest_post_exercise: 194.29 to 196.69 s (flat); inside P18_watch_04_post_exercise; 6.6 s without a beat; clock gap -0.25 s; offset across it -0.99 +- 0.67 ms
-    P24_rest_post_exercise: 8.11 to 9.06 s (transient); before the first window; 2.4 s without a beat; clock gap n/a; offset across it n/a
-    P24_rest_post_exercise: 19.27 to 19.28 s (transient); before the first window; 2.0 s without a beat; clock gap n/a; offset across it n/a
-    P29_rest_post_exercise: 18.59 to 18.60 s (transient); before the first window; 0.9 s without a beat; clock gap n/a; offset across it n/a
+    P24_rest_post_exercise: 8.11 to 9.06 s (transient); largest excursion 10 mV; before the first window; 2.4 s without a beat; clock gap n/a; offset across it n/a
+    P24_rest_post_exercise: 19.27 to 19.28 s (transient); largest excursion 5 mV; before the first window; 2.0 s without a beat; clock gap n/a; offset across it n/a
+    P29_rest_post_exercise: 18.59 to 18.60 s (transient); largest excursion 6 mV; before the first window; 0.9 s without a beat; clock gap n/a; offset across it n/a
 
 TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW
   paired beats within 10 ms of their window's fit: 25319 in 643 windows. Relative SD is the root mean square of a beat's residual, scaled by its window's robust SD at 8 to 22 s, relative to beats at 8 to 22 s
@@ -182,4 +184,22 @@ TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERI
     +0.3 to +0.4                                 2232  +0.027   +0.001 to +0.052
     +0.4 to +0.5                                 2198  -0.004   -0.026 to +0.018
     amplitude of a sinusoid with a period of one sample: 0.017 ms (95% of resamples 0.007 to 0.031); whole-sample times would be out by up to 1.00 ms
+
+EFFECT OF WEIGHTING WATCH BEATS BY THEIR TIME IN THE WINDOW
+  windows with the same status under both: 647 of 647; IBI-synchronised 643 weighted, 643 with equal weights; by the fallback 4 and 4
+  windows with a step: 12 weighted (11 in the sample timeline), 10 with equal weights (9)
+  step found only with weights: P01_watch_10_pre_exercise, P04_watch_07_post_exercise; only with equal weights: none
+  offset, weighted minus equal weights, in the 631 IBI-synchronised windows without a step under either: mean -0.021 ms, SD 0.115 ms, largest 1.12 ms (P04_watch_04_pre_exercise)
+  SD of the difference from the published offset on the 589 of those flagged reliable: 0.718 ms weighted, 0.730 ms with equal weights
+  pooled drift after the second stage: -6.0 +- 1.9 ppm weighted, -4.3 +- 1.8 ppm with equal weights
+
+SCATTER OF THE PAIRED BEATS ABOUT THE FIT
+  scatter = SD of a window's per-beat offsets about its weighted fit, for a beat of weight 1; beats within 25 ms of the fitted line; windows synchronised by IBI matching with 16 or more such beats: 643
+  flagged reliable, without a step                            589 windows, median 0.44 ms (interquartile range 0.32 to 0.62, range 0.13 to 3.88)
+  flagged unreliable, without a step                           42 windows, median 1.00 ms (interquartile range 0.56 to 1.47, range 0.13 to 3.67)
+  all without a step                                          631 windows, median 0.45 ms (interquartile range 0.32 to 0.66, range 0.13 to 3.88)
+  step in the sample timeline, one offset (a line)             11 windows, median 1.04 ms (interquartile range 0.89 to 1.49, range 0.57 to 2.56)
+  step in the sample timeline, two offsets (line with a step)   11 windows, median 0.39 ms (interquartile range 0.35 to 0.57, range 0.18 to 1.13)
+  all without a step, with whole-sample watch times           631 windows, median 2.09 ms (interquartile range 1.97 to 2.25, range 1.46 to 4.75)
+  located by the fallback (SD about the accepted fit, beats within 10 ms of it): 4 windows, 1.76 to 2.47 ms
 

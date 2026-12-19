@@ -97,34 +97,20 @@ def binned_offsets(table, pairs, edges=TIME_BINS, n_boot=4000, seed=5, weight=wa
     return out, tw_sum / w_sum
 
 
-def refinement_effect(table, details, after_s=2.0):
-    """What the parabolic refinement of the watch R-peak changes.
-
-    The whole-sample time of a watch beat is the time of its largest sample, which is the sample
-    nearest its refined time. For each window without a step, the per-beat offsets are fitted with
-    a least-squares line twice, once with the refined watch times and once with the whole-sample
-    times, using beats from ``after_s`` seconds on. The 12-lead times are the refined ones in both.
-
-    Returns the shift of every watch beat (refined minus whole-sample time, ms), and the SD of the
-    per-beat offsets about the line in each window (ms), with whole-sample and with refined times.
-    """
-    shift, sd_whole, sd_refined = [], [], []
+def refinement_shift(table, details):
+    """How far the parabolic refinement moves each watch beat: refined time minus the time of
+    the largest sample (ms), for the paired beats of the windows without a step. The largest
+    sample is the sample nearest the refined time."""
+    shift = []
     for r in table.itertuples():
         if isinstance(getattr(r, "step_kind", None), str):
             continue
-        tp, op = details["pairs"][r.watch_record]
+        tp, _ = details["pairs"][r.watch_record]
         if tp is None:
             continue
         whole = (np.round((tp - 1.0 / FS_WATCH) * FS_WATCH) + 1.0) / FS_WATCH
-        d = tp - whole
-        shift.append(1e3 * d)
-        m = tp >= after_s
-        if m.sum() < 8:
-            continue
-        for o, out in ((op + d, sd_whole), (op, sd_refined)):
-            res = o[m] - np.polyval(np.polyfit(tp[m], o[m], 1), tp[m])
-            out.append(1e3 * res.std(ddof=2))
-    return np.concatenate(shift), np.array(sd_whole), np.array(sd_refined)
+        shift.append(1e3 * (tp - whole))
+    return np.concatenate(shift)
 
 
 def overlay_distances(table, details, window=OVERLAY_WINDOW, span=OVERLAY_SPAN):
@@ -234,11 +220,10 @@ def main(dataset_dir, out_txt):
     say("  with equal weights for all beats: %.1f +- %.1f ppm" % (e, s_))
 
     say("\nPARABOLIC REFINEMENT OF THE WATCH R-PEAK (IBI-synchronised windows without a step)")
-    shift, sd_whole, sd_refined = refinement_effect(T, details)
+    shift = refinement_shift(T, details)
     say("  refined time minus the time of the largest sample: SD %.2f ms, range %.2f to %.2f ms over %d beats; one sample is %.2f ms"
         % (shift.std(), shift.min(), shift.max(), len(shift), 1e3 / FS_WATCH))
-    say("  scatter of paired beats about a line, beats from 2 s on, median over %d windows: %.2f ms with whole-sample watch times, %.2f ms with refined times"
-        % (len(sd_refined), np.median(sd_whole), np.median(sd_refined)))
+    say("  the scatter of paired beats with and without the refinement is in checks.txt (scatter check)")
 
     say("\nMEAN PER-BEAT OFFSET BY TIME IN THE WINDOW (ms, about each window's weighted mean; steps in the sample")
     say("timeline taken out; 95% interval from resampling participants)")

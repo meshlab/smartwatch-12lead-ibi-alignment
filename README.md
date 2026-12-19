@@ -42,7 +42,7 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 - **The 12-lead signal is interrupted in two recordings.** P05 after exercise lost 4.9 s at
   264.5 s. P18 after exercise is flat from 194.3 to 196.7 s but lost no time.
 - **Between windows, only the 1 s clock stamps tie the two devices together.** They give a rate
-  of +192 ± 91 ppm for the 12-lead timeline against the watch's clock, and cannot show a step
+  of +192 ± 91 ppm for the 12-lead recording against the watch's clock, and cannot show a step
   of a few milliseconds between windows.
 - **The device clocks alone are not enough.** The gap between the two clocks ranged from -3.4 to
   75 s by recording, and stepped by several seconds partway through two recordings.
@@ -96,7 +96,7 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 1. Both signals are filtered at 0.5 to 40 Hz with a 50 Hz notch. R-peaks are detected with the
    NeuroKit2 default method at each signal's own rate (watch 128 Hz, 12-lead lead I 500 Hz) and
    refined with a three-point parabola (Figure 1 of the report). With whole-sample watch times
-   instead, paired beats would scatter about the fitted line by 2.31 ms, against 0.49 ms.
+   instead, the scatter of paired beats would be 2.09 ms, against 0.45 ms.
    The refined time depends only slightly on where the peak falls within the sample period
    (amplitude 0.13 ms for the watch, 0.02 ms for the 12-lead signal). The fit treats each sample
    as an instantaneous value at its timestamp; if a device instead averages over the preceding
@@ -129,7 +129,8 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 7. Second stage. Every IBI-synchronised window is tested for a step in the offset partway
    through it: its per-beat offsets are fitted with a line and with a line that has one
    step, and the step model must beat the line by more than it does in 99.9% of simulated
-   step-free windows. A window with a step in the sample timeline gets two offsets:
+   step-free windows. A window with a step in the sequence of samples (`step_kind` `timeline`)
+   gets two offsets:
    `ibi_offset_s` is the offset of the part after the step, which holds at the window close,
    and `ibi_offset_before_step_s` is the offset of the part before it. The single offset of
    the first stage is kept as `first_stage_offset_s`.
@@ -159,7 +160,7 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 | `neighbour_score` | For windows with no IBI solution: watch beats within 5 ms of a 12-lead beat at the best constant offset in the search band |
 | `neighbour_next_best` | The same count at the next-best alignment in the search band |
 | `neighbour_best_decoy` | The highest such count in any decoy band elsewhere in the recording |
-| `step_kind` | Second stage, filled only for windows with a step: `timeline` for a step in the sample timeline between the devices, `watch_waveform` for a step that comes with a change in the watch waveform |
+| `step_kind` | Second stage, filled only for windows with a step: `timeline` for a step in the sequence of samples between the devices (the output files call this the sample timeline), `watch_waveform` for a step that comes with a change in the watch waveform |
 | `step_time_s` | Time of the step in the window (s) |
 | `step_ms`, `step_se_ms` | Size of the step (12-lead time minus watch time, after the step minus before it) and its standard error |
 | `ibi_offset_before_step_s` | For a `timeline` step: offset of the part of the window before the step, defined as `ibi_offset_s` is. `ibi_offset_s` is then the offset of the part after the step, and the two differ by `step_ms` |
@@ -180,6 +181,10 @@ pdflatex report && bibtex report && pdflatex report && pdflatex report
 - The weights for beats near the start of a window were fitted to this dataset. Another watch or
   recorder would need its own.
 - In the mismatched-recording control, 1 of 647 windows was falsely accepted by IBI matching.
+- How each device acquires and filters its samples is not known, so every offset contains an
+  unknown constant for each device, which could amount to several milliseconds. The report's
+  Limitations section gives four simple cases (0, +3.9, -1.0 and +2.9 ms). No relative result
+  depends on this constant.
 
 ## Citing
 

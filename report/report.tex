@@ -78,9 +78,8 @@ The time of each R-peak was refined by fitting a parabola through the largest sa
 of the detected peak and its two neighbouring samples, and adopting the time of the apex of the
 parabola (Figure~\ref{fig:refine}). This step is important at a sample rate of 128~Hz, where one
 sample period is 7.8~ms. Without it, the time of each watch beat would be quantised to the time of
-its largest sample, and the paired beats would scatter about the fitted line by 2.31~ms instead
-of 0.49~ms (medians over the 631 windows without a step, using the beats from 2~s into the window
-onwards). A parabola through three samples recovers the apex of a parabolic peak exactly, wherever
+its largest sample, and the scatter of the paired beats would be 2.09~ms instead of 0.45~ms
+(Table~\ref{tab:scatter}). A parabola through three samples recovers the apex of a parabolic peak exactly, wherever
 the peak falls between the samples. An R-peak is not exactly parabolic, however, so the refined
 times were checked for an error that depends on the position of the peak within the sample
 period. The mean per-beat offset varied with that position with an amplitude of 0.13~ms (95\%
@@ -169,6 +168,12 @@ The two counts usually agree to within one beat. Note that the watch beats are w
 detector reports, so in a poor quality signal some of the detected beats will be false and some
 true beats will be missing.
 
+\paragraph{Scatter of paired beats.} Throughout this report, the scatter of a window refers to
+the SD of its per-beat offsets about the fitted line, or about the fitted line with a step for a
+window that contains one, using the paired beats within 25~ms of the line. The fit is weighted,
+and therefore the scatter is expressed for a beat with a weight of 1, i.e., a beat in the settled
+part of the window. The scatter of a group of windows is summarised by its median.
+
 \paragraph{Windows without an IBI solution.} IBI matching requires a run of consecutive clean
 beats, so a window containing many missed or false detections can fail even when enough true
 beats remain. Such windows were handled using gap-tolerant beat matching. The clock gap is nearly
@@ -193,7 +198,8 @@ The selected offset was accepted only if it passed the following two tests:
         any other alignment inside the search band. The nearest competitor is usually one beat
         interval away.
 \end{itemize}
-A tolerance of 5~ms was used because paired beats in these windows scatter by 2 to 3~ms, and a
+A tolerance of 5~ms was used because paired beats in these windows scatter by approximately 2~ms
+(1.8 to 2.5~ms), and a
 wider tolerance would allow an alignment that is one beat away to pair nearly as many beats when
 the heart rate is steady.
 
@@ -419,7 +425,7 @@ calculated across such a discontinuity no longer describes the windows that prec
     \rec{P18_watch_04_post_exercise} & 177.178 & 177.711 & $+0.533$ \\
     \rec{P26_watch_02_post_exercise} & 84.849  & 84.997  & $+0.148$ \\
     \rec{P26_watch_03_post_exercise} & 134.849 & 135.396 & $+0.547$ \\
-    \rec{P26_watch_09_post_exercise} & 441.849 & 442.424 & $+0.575$ \\
+    \rec{P26_watch_09_post_exercise} & 441.849 & 442.423 & $+0.574$ \\
     \rec{P32_watch_04_post_exercise} & 191.656 & 191.913 & $+0.257$ \\
     \bottomrule
   \end{tabular}
@@ -446,7 +452,7 @@ four of these windows (Table~\ref{tab:fallback}).
            & offset (s) & offset (s) & beats & alignment & alignment & decoy \\
     \midrule
     \rec{P01_watch_01_post_exercise} & 34.432  & 34.655  & 44 & 12 & 4  & 5 \\
-    \rec{P05_watch_03_post_exercise} & 134.479 & 138.936 & 34 & 17 & 4  & 6 \\
+    \rec{P05_watch_03_post_exercise} & 134.479 & 138.937 & 34 & 17 & 4  & 6 \\
     \rec{P13_watch_01_post_exercise} & 35.940  & 35.464  & 62 & 26 & 14 & 6 \\
     \rec{P17_watch_04_post_exercise} & 187.817 & 187.442 & 48 & 20 & 10 & 8 \\
     \bottomrule
@@ -458,8 +464,10 @@ as many beats. For \rec{P13_watch_01_post_exercise} that alternative is the publ
 which has an \file{align_method} of \file{xcorr_rpeak_refined}. This window is therefore a sixth
 signal-derived offset that differs from the offset found here, in this case by $-0.476$~s. Lead~I
 has a predominantly downward QRS complex in both of these recordings. When the downward
-deflection was timed instead of the R-peak, more beats were paired (27 and 26) and the same
-alignment was selected to within 4~ms.
+deflection was timed instead of the R-peak, more beats were paired (27 and 26, compared with 26
+and 20) and the same alignment was selected. The offsets differed by $-6.3$ and $-2.7$~ms from
+those obtained with the R-peak, which is comparable to the median difference of $-3.9$~ms between
+the two timing points in the recordings with a downward QRS complex.
 
 The offsets of these four windows are less certain than those obtained by IBI matching, as each
 relies on a neighbour prediction and on only 12 to 26 paired beats.
@@ -484,7 +492,7 @@ chance. All twelve windows are flagged as reliable in the published alignment, a
 found in any of the 42 unreliable windows that could be tested. Steps therefore do not explain
 the unreliable flags, and the reliability flag does not screen for them. Note however that the
 test is less sensitive in the unreliable windows, where the paired beats scatter more (a median
-of 1.00~ms compared with 0.44~ms), and it detected only 76\% of the 4~ms steps that were added to
+of 1.00~ms compared with 0.44~ms; Table~\ref{tab:scatter}), and it detected only 76\% of the 4~ms steps that were added to
 them. If steps were as common in the unreliable windows as in the reliable ones, fewer than one
 would be expected among the 42. When fitted with a single line, eight of the twelve windows had
 slopes between $-169$ and $-429$~ppm, which are the steepest well-determined slopes in the
@@ -679,7 +687,9 @@ distributed uniformly over 1~s gives a standard error of 84~ppm by itself.
 Watch beats in the first second of a window have larger timing errors than those that follow
 (Table~\ref{tab:start}). At 0.3 to 0.4~s into the window, the residual of a beat about the fit
 for its window has a mean of $-1.53$~ms and a root mean square that is 6.71 times that of a beat
-in the middle of the window. This excess decreases rapidly over the first second, and a smaller
+in the middle of the window. Note that Table~\ref{tab:start} describes how the scatter varies
+within a window, relative to the settled part of the window, whereas the scatter of whole
+windows is given in Table~\ref{tab:scatter}. This excess decreases rapidly over the first second, and a smaller
 excess persists for several seconds more. The end of the window is not affected. In the
 terminology of \citet{goodwin_timing_2022}, the first beats of a window carry both a timing error
 (a non-zero mean) and a larger temporal uncertainty than the remaining beats, i.e., the temporal
@@ -755,6 +765,98 @@ the same four by the fallback. The pooled drift rate does not depend on the beat
 a window: it was $-6.1$, $-6.0$ and $-6.3$~ppm when the watch beats in the first 1, 2 and 4~s of
 each window were left out.
 
+\subsection{Scatter of the paired beats}
+\label{sec:scatter}
+
+The scatter of the paired beats is quoted at several points in this report, and the values are
+collected in Table~\ref{tab:scatter}. All of them use the definition given in the Methods. The
+scatter was 0.44~ms in the windows flagged as reliable, and 1.00~ms in the unreliable windows that
+were synchronised by IBI matching. In the eleven windows with a step in the sequence of samples,
+the scatter decreased from 1.04 to 0.39~ms when each portion of the window was given its own
+offset, which is in line with the windows without a step. If the time of the largest sample had
+been used in place of the refined time of each R-peak, the scatter would have been 2.09~ms. The
+four windows located by the fallback, all of which were labelled as poor signal by the watch,
+have a larger scatter of 1.8 to 2.5~ms.
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{Scatter of the paired beats, by group of windows. The scatter of a window is the SD of
+           its per-beat offsets about its weighted fit, for a beat with a weight of 1 (see
+           Methods). ``With a step'' refers to the eleven windows with a step in the sequence of
+           samples. For the windows located by the fallback, the SD is about the accepted fit,
+           using the beats within 10~ms of it, and the range is given in place of the
+           interquartile range.}
+  \label{tab:scatter}
+  \begin{tabular}{lrrr}
+    \toprule
+    Windows & Number & Median (ms) & Interquartile range (ms) \\
+    \midrule
+    Flagged as reliable, without a step & 589 & 0.44 & 0.32 to 0.62 \\
+    Flagged as unreliable, without a step & 42 & 1.00 & 0.56 to 1.47 \\
+    All without a step & 631 & 0.45 & 0.32 to 0.66 \\
+    With a step, one offset & 11 & 1.04 & 0.89 to 1.49 \\
+    With a step, two offsets & 11 & 0.39 & 0.35 to 0.57 \\
+    All without a step, whole-sample watch times & 631 & 2.09 & 1.97 to 2.25 \\
+    Located by the fallback & 4 & & 1.76 to 2.47 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Discussion}
+
+\subsection{Agreement between the two methods}
+
+The published alignment was confirmed using an independent method. The IBI technique reproduced
+all 601 offsets flagged as reliable to within 6.1~ms, with no evidence of a systematic
+difference, and did not contradict any of them. Note that this was achieved without upsampling:
+the watch signal was analysed at its native sample rate of 128~Hz, with the time of each beat
+refined using parabolic interpolation.
+
+\subsection{Discontinuities in the offset}
+
+The discontinuities observed in this dataset are consistent with the two kinds described by
+\citet{goodwin_truth_2023}. In the first kind, a device clock is resynchronised, and the
+timestamps assigned to a continuously sampled signal ``jump''. The 6.3~s change in P11 is of this
+kind. In the second kind, an interruption or buffering within a device breaks the sequence of
+samples itself. The 4.9~s lost from the 12-lead recording of P05 is of this kind. The eleven steps
+of a few milliseconds are also discontinuities in the sequence of samples, although they are much
+smaller than the gaps described in that paper. They appear between two signals whose samples are
+counted and not individually timestamped. The offset between devices was modelled as piecewise
+linear in that paper, with the breaks attributed to clock resynchronisations and to the start of
+each period of inferred time. The second stage of synchronisation in this report applies the same
+form of model within a window, although here the break lies in the sequence of samples and not in
+the timestamps. Note that the steps are not what makes a published offset unreliable, as every window
+containing a step is flagged as reliable.
+
+\subsection{Timing at the start of a watch window}
+
+Watch beats in the first second of a window were found to have larger timing errors, and a larger
+temporal uncertainty, than the remaining beats. Weighting each beat by its time in the window
+accounts for this, and changed the offsets by an SD of only 0.12~ms.
+
+\subsection{Suggested changes to the published alignment}
+
+The IBI technique could also be used to extend the alignment. The following five changes are
+suggested for a future version of \file{alignment.csv}:
+\begin{enumerate}
+  \item \textbf{Add IBI matching as a second pass for windows flagged as unreliable.} This would
+        increase the number of synchronised windows from 601 to 643, and to all 647 if the
+        gap-tolerant fallback is also adopted.
+  \item \textbf{Review the six signal-derived offsets that differ.} Five are listed in
+        Table~\ref{tab:signal}, and the sixth is \rec{P13_watch_01_post_exercise}. Each is one or
+        more beat intervals from the offset found here, and one of them is illustrated in
+        Figure~\ref{fig:overlay}.
+  \item \textbf{Take the clock gap from neighbouring windows when a clock-based fallback is
+        required.} A median calculated over the whole recording is misled by a change partway
+        through the recording, as occurred in P05 after exercise.
+  \item \textbf{Assign two offsets to the eleven windows with a step in the sequence of samples.}
+        A single offset leaves a portion of each of these windows misaligned by 2 to 10~ms. An
+        offset for each portion is listed in Table~\ref{tab:stage2}.
+  \item \textbf{Check the 12-lead recordings of P05 and P18 after exercise.} The P05 recording
+        lost 4.9~s at 264.5~s, and the P18 recording is flat from 194.3 to 196.7~s.
+\end{enumerate}
+
 \section{Limitations}
 \label{sec:limitations}
 
@@ -823,46 +925,12 @@ required to measure it.
 
 \section{Conclusion}
 
-The published alignment was confirmed using an independent method. The IBI technique reproduced
-all 601 offsets flagged as reliable to within 6.1~ms, with no evidence of a systematic
-difference, and did not contradict any of them. Note that this was achieved without upsampling:
-the watch signal was analysed at its native sample rate of 128~Hz, with the time of each beat
-refined using parabolic interpolation.
-
-The discontinuities observed in this dataset are consistent with the two kinds described by
-\citet{goodwin_truth_2023}. In the first kind, a device clock is resynchronised, and the
-timestamps assigned to a continuously sampled signal ``jump''. The 6.3~s change in P11 is of this
-kind. In the second kind, an interruption or buffering within a device breaks the sequence of
-samples itself. The 4.9~s lost from the 12-lead recording of P05 is of this kind, as are the
-eleven steps of a few milliseconds, which appear between two signals whose samples are counted
-and not individually timestamped. The offset between devices was modelled as piecewise linear in
-that paper for this reason, and the second stage of synchronisation applies the same model within
-a window. Note that the steps are not what makes a published offset unreliable, as every window
-containing a step is flagged as reliable.
-
-Watch beats in the first second of a window were found to have larger timing errors, and a larger
-temporal uncertainty, than the remaining beats. Weighting each beat by its time in the window
-accounts for this, and changed the offsets by an SD of only 0.12~ms.
-
-The IBI technique could also be used to extend the alignment. The following five changes are
-suggested for a future version of \file{alignment.csv}:
-\begin{enumerate}
-  \item \textbf{Add IBI matching as a second pass for windows flagged as unreliable.} This would
-        increase the number of synchronised windows from 601 to 643, and to all 647 if the
-        gap-tolerant fallback is also adopted.
-  \item \textbf{Review the six signal-derived offsets that differ.} Five are listed in
-        Table~\ref{tab:signal}, and the sixth is \rec{P13_watch_01_post_exercise}. Each is one or
-        more beat intervals from the offset found here, and one of them is illustrated in
-        Figure~\ref{fig:overlay}.
-  \item \textbf{Take the clock gap from neighbouring windows when a clock-based fallback is
-        required.} A median calculated over the whole recording is misled by a change partway
-        through the recording, as occurred in P05 after exercise.
-  \item \textbf{Assign two offsets to the eleven windows with a step in the sequence of samples.}
-        A single offset leaves a portion of each of these windows misaligned by 2 to 10~ms. An
-        offset for each portion is listed in Table~\ref{tab:stage2}.
-  \item \textbf{Check the 12-lead recordings of P05 and P18 after exercise.} The P05 recording
-        lost 4.9~s at 264.5~s, and the P18 recording is flat from 194.3 to 196.7~s.
-\end{enumerate}
+This report describes an independent check of the alignment published with the PhysioNet
+smartwatch and 12-lead ECG dataset, using a technique based on matching sequences of inter-beat
+intervals. The technique reproduced all 601 published offsets flagged as reliable to within
+6.1~ms, and synchronised 643 of the 647 watch windows, with the remaining four located using a
+gap-tolerant fallback. Steps of a few milliseconds were found in the offset within eleven
+windows, and these were corrected using a second stage of synchronisation.
 
 \section*{Code and data availability}
 

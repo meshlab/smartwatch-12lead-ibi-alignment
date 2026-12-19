@@ -115,7 +115,7 @@ def neighbour_prediction(rec_rows, row):
     return row["clock_offset_s"] + float(np.mean(gaps)) + CONV
 
 
-def second_stage(dataset_dir, table, details):
+def second_stage(dataset_dir, table, details, weight=watch_beat_weight):
     """Find the windows with a step in the offset and give each part its own offset.
 
     Every IBI-synchronised window with at least MIN_BEATS_STEP_TEST paired beats is fitted
@@ -145,12 +145,12 @@ def second_stage(dataset_dir, table, details):
                                            details["fits"][r.watch_record], WINDOW_S, absolute=True)
         if len(t) >= MIN_BEATS_STEP_TEST:
             data[r.watch_record] = (t, o, median)
-    threshold = sp.step_test_threshold([t for t, _o, _m in data.values()], weight=watch_beat_weight)
+    threshold = sp.step_test_threshold([t for t, _o, _m in data.values()], weight=weight)
     steps = {}
     corrected = dict(details["pairs"])
     index = table.set_index("watch_record")
     for w, (t, o, median) in data.items():
-        model = sp.fit_line_and_step(t, o, weight=watch_beat_weight)
+        model = sp.fit_line_and_step(t, o, weight=weight)
         if model["bic_gain"] <= threshold:
             continue
         row = index.loc[w]
@@ -177,7 +177,7 @@ def second_stage(dataset_dir, table, details):
     return steps
 
 
-def align_dataset(dataset_dir, reference_lead=REFERENCE_LEAD, polarity=1):
+def align_dataset(dataset_dir, reference_lead=REFERENCE_LEAD, polarity=1, weight=watch_beat_weight):
     """Run the whole alignment.
 
     Parameters
@@ -189,6 +189,9 @@ def align_dataset(dataset_dir, reference_lead=REFERENCE_LEAD, polarity=1):
     polarity : int or dict
         1 times the R-peak in both signals (the default); -1 times the downward QRS
         deflection. A dict maps reference_record to 1 or -1 (records not listed use 1).
+    weight : callable or None
+        Weight of a watch beat as a function of its time in the window (s). The default is
+        watch_beat_weight. None gives every beat the same weight.
 
     Returns
     -------
@@ -211,7 +214,7 @@ def align_dataset(dataset_dir, reference_lead=REFERENCE_LEAD, polarity=1):
         tr = sp.rpeak_times(read_signal(dataset_dir, participant, ref_name, reference_lead), FS_REF, pol)
         beats = {w: sp.rpeak_times(read_signal(dataset_dir, participant, w), FS_WATCH, pol) for w in grp.watch_record}
         results, _ = sp.sync_recording([beats[w] for w in grp.watch_record], tr, grp.clock_offset_s.values,
-                                       weight=watch_beat_weight)
+                                       weight=weight)
         details["beats_ref"][ref_name] = tr
         details["beats_watch"].update(beats)
 
@@ -239,7 +242,7 @@ def align_dataset(dataset_dir, reference_lead=REFERENCE_LEAD, polarity=1):
             off_pred = neighbour_prediction(rec_rows, row)
             if off_pred is None:
                 continue
-            ref = sp.refine_from_neighbours(beats[row["watch_record"]], tr, off_pred, weight=watch_beat_weight)
+            ref = sp.refine_from_neighbours(beats[row["watch_record"]], tr, off_pred, weight=weight)
             row.update(neighbour_score=ref["score"], neighbour_next_best=ref["next_best"],
                        neighbour_best_decoy=ref["best_decoy"])
             if ref["status"] != "not_synchronised":
@@ -265,7 +268,7 @@ def align_dataset(dataset_dir, reference_lead=REFERENCE_LEAD, polarity=1):
     table = pd.DataFrame(rows).reindex(columns=COLUMNS)
     table = table.set_index("watch_record").loc[ali.watch_record].reset_index()[COLUMNS]
     table["step_kind"] = table["step_kind"].astype(object)
-    second_stage(dataset_dir, table, details)
+    second_stage(dataset_dir, table, details, weight=weight)
     return table, details
 
 
