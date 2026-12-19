@@ -99,6 +99,41 @@ cd report
 pdflatex report && bibtex report && pdflatex report && pdflatex report
 ```
 
+`report.tex` reads the appendix table from `report/appendix_scripts.tex`, which
+`code/traceability.py` writes. Run that script first if a script's output headings or the
+report's labels have changed.
+
+## Checks and controls
+
+`code/checks.py` runs thirteen checks on the real data and prints each under its own heading in
+`results/checks.txt`. One check, or several, can be run alone:
+
+```
+python code/checks.py /path/to/dataset results/checks_part.txt --only steps,scatter
+```
+
+| Name for `--only` | What it tests |
+| --- | --- |
+| `dataset` | The dataset's files against its published SHA-256 checksums; the number and length of the recordings; how the watch labelled the windows that needed the fallback |
+| `mismatched` | Every window matched against a recording from another participant, where no true match exists: how many does IBI matching falsely accept? |
+| `degraded` | The gap-tolerant fallback on degraded copies of windows whose offset is known |
+| `leave_one_out` | Each IBI-synchronised window left out and recovered from its neighbours by the fallback |
+| `leads` | The analysis repeated with 12-lead beats from lead II and V5 in place of lead I |
+| `fiducial` | The downward QRS deflection timed in place of the R-peak, in recordings where it is the larger deflection in lead I |
+| `steps` | The step test of the second stage; the size, time and origin of each step; step sizes against whole numbers of samples; the second-stage offsets and the part compared with the published offset; how often steps occur; the distribution of the drift rate across windows |
+| `clock_rate` | Rate of the 12-lead recording against the watch's clock stamps across the windows of a recording |
+| `interruptions` | Changes of several seconds in the clock gap between windows; transients and flat segments in the 12-lead signal |
+| `window_start` | Timing error of a watch beat against its time in the window; the same processing on isolated 30 s segments of the 12-lead signal; correction of the mean error; the variance model behind the weights |
+| `subsample` | Timing error of a beat against the position of its R-peak within the sample period, for both signals |
+| `weights` | The whole alignment repeated with equal weights for all watch beats; the first round of the weight fit |
+| `scatter` | Scatter of the paired beats about the fit, by group of windows, and with whole-sample watch times |
+
+`code/control_synthetic.py` is the fourteenth test: simulated windows with known offsets, which
+needs no dataset. `code/report_numbers.py` prints the numbers of the report's Results, including
+the detections rejected by the peak rule and the alternatives for the windows with a step.
+`results/traceability.csv` and Appendix A of the report give, for each result in the report, the
+script and the heading it is printed under.
+
 ## Method in brief
 
 1. Both signals are filtered at 0.5 to 40 Hz with a 50 Hz notch. R-peaks are detected with the
