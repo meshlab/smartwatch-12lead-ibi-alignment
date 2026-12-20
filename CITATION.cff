@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this work, please cite it as below, together with the dataset and the method paper listed under references."
-title: "Independent validation of the smartwatch and 12-lead ECG alignment by inter-beat-interval matching"
+title: "Alignment of smartwatch and 12-lead ECG recordings by inter-beat-interval matching: comparison with the published alignment"
 type: software
 authors:
   - family-names: Goodwin

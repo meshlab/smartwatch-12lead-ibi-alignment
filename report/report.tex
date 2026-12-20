@@ -26,7 +26,7 @@
 \newcommand{\rec}[1]{\texttt{\detokenize{#1}}}
 \newcommand{\file}[1]{\nolinkurl{#1}}
 
-\title{Independent validation of the smartwatch and\\ 12-lead ECG alignment by inter-beat-interval matching}
+\title{Alignment of smartwatch and 12-lead ECG recordings\\ by inter-beat-interval matching:\\ comparison with the published alignment}
 \author{Andrew J. Goodwin$^{1,2}$\\[0.8em]
   {\small $^{1}$School of Biomedical Engineering, University of Sydney, Sydney, New South Wales, Australia}\\
   {\small $^{2}$Department of Critical Care Medicine, The Hospital for Sick Children, Toronto, Ontario, Canada}}
@@ -40,18 +40,18 @@
 The PhysioNet dataset \emph{Simultaneous smartwatch and 12-lead electrocardiograms from healthy
 adults at rest before and after exercise} contains 647 thirty-second smartwatch ECG windows from
 32 participants, together with a published time offset that locates each window within a
-simultaneous 12-lead recording. This report describes an independent check of that alignment
-using a technique based on matching sequences of inter-beat intervals (IBIs), which relies only
+simultaneous 12-lead recording. This report compares that alignment with a second alignment,
+obtained independently using a technique based on matching sequences of inter-beat intervals (IBIs), which relies only
 on the timing of heartbeats and not on the shape of the waveform. The watch signal was used at
 its native sampling rate of 128~Hz, and the time of each R-peak was refined using a parabola.
-All 601 windows flagged as reliable in the published alignment were synchronised, and none of the
-published offsets was contradicted. The two offsets
+All 601 windows flagged as reliable in the published alignment were also synchronised by the IBI
+technique. The two offsets
 agreed to within 0.5~ms in half of these windows, to within 1.2~ms in 95\% of them and to within
 6.1~ms in all of them (mean difference 0.04~ms). Nearly all of the published offsets lie on a
 2~ms grid, which accounts for most of the difference. IBI matching
 synchronised 642 of the 647 windows, and a gap-tolerant fallback located the remaining five. Of
-the 46 windows flagged as unreliable, 28 of the published offsets were confirmed to within 10~ms,
-and six of the signal-derived offsets were found to differ by one or more beat intervals. Twelve
+the 46 windows flagged as unreliable, the two offsets agreed to within 10~ms in 28, and six of
+the signal-derived published offsets differed from the IBI offsets by one or more beat intervals. Twelve
 windows, all flagged as reliable, contain a step of a few milliseconds in the offset. In eleven of
 these windows the step is a jump in the timing offset between the two recordings, and a second
 stage of synchronisation assigns an offset to each portion of the window. No cut was found in the
@@ -83,14 +83,15 @@ to the device clocks is within 10~s of the median for its recording
 unreliable, and for 13 of these 46 windows the published offset falls back to an estimate based
 on the device clocks.
 
-This report describes an independent check of the published alignment. The check uses a technique
-based on matching sequences of inter-beat intervals (IBIs), which was described by
+This report compares the published alignment with a second alignment that was obtained
+independently. The second alignment uses a technique based on matching sequences of inter-beat
+intervals (IBIs), which was described by
 \citet{goodwin_truth_2023} as a means of synchronising signals from bedside monitors and EEG
 systems. The IBI technique relies only on the timing of heartbeats, and not on the shape of the
 waveform, so its errors should be largely independent of those of cross-correlation. This report
 has two aims:
 \begin{itemize}
-  \item To test whether an independent method reproduces the published offsets.
+  \item To compare the published offsets with those obtained using an independent method.
   \item To test whether IBI matching can synchronise the windows that are flagged as unreliable in
         the published alignment.
 \end{itemize}
@@ -436,8 +437,8 @@ offsets, 76.6\% of the paired beats lie within 1~ms and the interquartile range 
 With the rounded IBI offsets, 77.7\% lie within 1~ms and the interquartile range is 1.15~ms wide,
 and the two distributions are almost identical (Figure~\ref{fig:beatdiff}a). In the 589 reliable
 windows without a step, the IBI offset rounds to the published sample in 516 windows (87.6\%)
-and to within one sample of it in 587 (99.7\%). At the same resolution, the published method
-therefore locates these windows as closely as the IBI technique.
+and to within one sample of it in 587 (99.7\%). At the same resolution, the two methods
+therefore locate these windows equally closely.
 
 Without rounding, 89.7\% of the paired beats lie within 1~ms of one IBI offset per window, and
 the interquartile range is 0.60~ms wide (Figure~\ref{fig:beatdiff}b). The result changed only
@@ -489,8 +490,8 @@ gap-tolerant beat matching around a neighbour prediction (Table~\ref{tab:status}
 Of the 46 windows flagged as unreliable, 41 were synchronised by IBI matching. These windows fall
 into three groups:
 \begin{itemize}
-  \item \textbf{Published offset confirmed (28 windows).} The IBI offset was within 10~ms of the
-        published offset, i.e., the reliability flag was conservative for these windows.
+  \item \textbf{The two offsets agree (28 windows).} The IBI offset was within 10~ms of the
+        published offset, although the window is flagged as unreliable.
   \item \textbf{Signal-derived offset differs (five windows).} The published offset was 0.57 to
         5.3~s from the IBI offset.
   \item \textbf{Clock-based estimate differs (eight windows).} The published estimate was 0.06 to
@@ -1061,8 +1062,8 @@ offsets are furthest apart. Fourteen of them are in the six recordings in which 
 difference between the IBI offset and the lag exceeds 2.5~ms (25\% of the reliable windows in
 those recordings), and none are in the 21 recordings in which it is below 0.5~ms.
 
-The rule does not, however, explain the windows that are flagged as unreliable although their
-published offset was confirmed here. Of these 28 windows, 27 have a signal-derived published
+The rule does not, however, explain the windows that are flagged as unreliable although the two
+offsets agree. Of these 28 windows, 27 have a signal-derived published
 offset. That offset was more than 4~ms from the reproduced lag in only one of them
 (\rec{P14_watch_01_pre_exercise}, 6~ms, in a recording with a median difference of 2.3~ms). In
 the other 26 windows it was within 4~ms, and all 27 were within 0.5~s of the median latency of
@@ -1162,19 +1163,20 @@ reliable.
 
 \subsection{Beat timing and waveform shape}
 
-The IBI technique reproduced all 601 offsets flagged as reliable: half of them agreed with the
-published offset to within 0.5~ms, 95\% to within 1.2~ms, and the largest difference was 6.0~ms.
+The two methods agreed in all 601 windows flagged as reliable: half of the offsets agreed to
+within 0.5~ms, 95\% to within 1.2~ms, and the largest difference was 6.0~ms.
 Both methods ultimately time the R-peak, so this agreement is not a test of the R-peak as a
 timing point (Section~\ref{sec:limitations}). It is a test of everything else, i.e., of the
 detection of the beats, the pairing of beats between the two signals, and the search that locates
 a window within its recording. Two independent implementations arrived at the same result in
-every one of these windows, which indicates that the published offsets of the reliable windows
-are sound.
+every one of these windows, which supports the offsets of both. There is no ground truth against
+which either could be judged, so the agreement cannot show that either is correct. It does show
+that an error common to both would have to arise from what they share.
 
 Neither approach is preferable in every respect. The published procedure does not need to detect
 beats in order to locate a window, it combines two estimates that rest on different properties of
-the signal, and its reliability flag was borne out in every case: none of the 601 offsets that it
-flags as reliable was contradicted here. The cost of this caution is that 46 windows are set
+the signal, and in every window that it flags as reliable its offset agreed with the IBI offset.
+The cost of this caution is that 46 windows are set
 aside. IBI matching assigned an offset to 41 of those windows, and its per-beat offsets revealed
 the steps. However, it depends on the detection of beats, it requires a run of consecutive clean
 beats, and it has more parameters, some of which were fitted to this dataset. It also falsely
@@ -1334,8 +1336,8 @@ The following limitations should be considered when interpreting the results of 
         the rounded IBI offsets suggests that the effect is small.
   \item Only the first stage of the published procedure, the unrefined correlation lag, was
         reproduced (Section~\ref{sec:correlation}). The matching of R-peaks in that procedure was
-        not reproduced, so the reason that 26 of the windows with a confirmed offset are flagged
-        as unreliable is not known.
+        not reproduced, so the reason that 26 of the windows in which the two offsets agree are
+        flagged as unreliable is not known.
   \item In the 18 windows where the offset found here differs from the published offset, there is
         no third method with which to arbitrate between the two. The evidence in favour of the
         offsets found here is the number of beats that they pair, and this evidence is weaker
@@ -1395,12 +1397,13 @@ required to measure it.
 
 \section{Conclusion}
 
-This report describes an independent check of the alignment published with the PhysioNet
-smartwatch and 12-lead ECG dataset, using a technique based on matching sequences of inter-beat
-intervals. The check confirms the published alignment: all 601 offsets flagged as reliable were
-reproduced, to within 0.5~ms in half of the windows and to within 1.2~ms in 95\% of them, and
-most of the remaining difference is accounted for by the 2~ms grid on which the published offsets
-lie. The IBI technique does not improve on the accuracy of these offsets. It extends the
+This report compares the alignment published with the PhysioNet smartwatch and 12-lead ECG
+dataset with a second alignment, obtained independently using a technique based on matching
+sequences of inter-beat intervals. The two alignments agree: in all 601 windows flagged as
+reliable, the two offsets are within 0.5~ms of each other in half of the windows and within
+1.2~ms in 95\% of them, and most of the remaining difference is accounted for by the 2~ms grid on
+which the published offsets lie. The IBI technique does not improve on the accuracy of the
+published offsets. It extends the
 alignment in two respects: it synchronised 642 of the 647 windows, with the remaining five
 located using a gap-tolerant fallback, and it identified steps of a few milliseconds within
 eleven windows, which were corrected using a second stage of synchronisation. The offsets are

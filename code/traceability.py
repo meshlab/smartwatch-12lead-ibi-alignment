@@ -130,8 +130,8 @@ MAP = [
            "offsets", "fig3_beat_differences.png"),
     numbers(["sec:ibi", "tab:status"], "Windows synchronised by each route, and the IBI run lengths used",
             "WINDOWS"),
-    numbers(["sec:ibi", "tab:status", "tab:signal", "tab:clock"], "Windows flagged as unreliable: confirmed, "
-            "replaced or without an IBI solution; paired beats at the IBI offset and at the published offset",
+    numbers(["sec:ibi", "tab:status", "tab:signal", "tab:clock"], "Windows flagged as unreliable: agreeing, "
+            "differing or without an IBI solution; paired beats at the IBI offset and at the published offset",
             "WINDOWS FLAGGED UNRELIABLE"),
     numbers(["sec:signal"], "Signal-derived published offsets that differ, in beat intervals",
             "SIGNAL-DERIVED PUBLISHED OFFSETS THAT DIFFER, IN BEAT INTERVALS"),
@@ -174,7 +174,7 @@ MAP = [
           "correlation"),
     check(["methods:Correlation of the waveforms", "sec:correlation"], "The published rule that the R-peak offset must "
           "lie within 4 ms of the unrefined correlation lag, with that lag reproduced: reliable windows at the limit, "
-          "and the windows flagged unreliable whose offset is confirmed", "reliability_rule"),
+          "and the windows flagged unreliable in which the two offsets agree", "reliability_rule"),
 ]
 
 

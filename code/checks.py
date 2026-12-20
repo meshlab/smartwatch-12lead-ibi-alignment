@@ -1408,7 +1408,7 @@ def published_correlation_lags(dataset_dir, table, reach_s=6.0):
     return pd.DataFrame(rows)
 
 
-def check_reliability_rule(dataset_dir, table, say, limit=4.0, confirmed_within=10.0):
+def check_reliability_rule(dataset_dir, table, say, limit=4.0, agree_within=10.0):
     """The published rule that a window is reliable only if its R-peak offset is within 4 ms of the
     unrefined correlation lag, examined with a reproduction of that lag."""
     X = published_correlation_lags(dataset_dir, table)
@@ -1434,22 +1434,22 @@ def check_reliability_rule(dataset_dir, table, say, limit=4.0, confirmed_within=
         say("    recordings whose median IBI offset minus lag is %-14s %2d recordings, %3d windows, %2d at the limit (%.1f%%)"
             % (label + ":", R.reference_record[sel].nunique(), sel.sum(), (at_limit & sel).sum(), 100 * (at_limit & sel).sum() / max(sel.sum(), 1)))
     U = X[~X.reliable].copy()
-    U["confirmed"] = U.ibi_minus_published_ms.abs() <= confirmed_within
-    C, F = U[U.confirmed], U[~U.confirmed]
+    U["agree"] = U.ibi_minus_published_ms.abs() <= agree_within
+    C, F = U[U.agree], U[~U.agree]
     say("  windows flagged unreliable with a signal-derived published offset: %d; published offset within %g ms of the IBI or "
-        "fallback offset (confirmed): %d; differing: %d" % (len(U), confirmed_within, len(C), len(F)))
-    say("  confirmed: published offset minus reproduced lag (ms): %s" % ", ".join("%+d: %d" % kv for kv in C.d.value_counts().sort_index().items()))
+        "fallback offset (agreeing): %d; differing: %d" % (len(U), agree_within, len(C), len(F)))
+    say("  agreeing: published offset minus reproduced lag (ms): %s" % ", ".join("%+d: %d" % kv for kv in C.d.value_counts().sort_index().items()))
     over = C[C.d.abs() > limit]
-    say("  confirmed: published offset more than %g ms from the lag: %d of %d (%s); IBI offset more than %g ms from the lag: %d"
+    say("  agreeing: published offset more than %g ms from the lag: %d of %d (%s); IBI offset more than %g ms from the lag: %d"
         % (limit, len(over), len(C), ", ".join("%s %+d ms, recording median %+.2f ms" % (w, d, med.get(rr, np.nan))
                                                for w, d, rr in zip(over.watch_record, over.d, over.reference_record)),
            limit, (C.ibi_minus_lag_ms.abs() > limit).sum()))
     lat = X.latency_s - X.groupby("reference_record").latency_s.transform("median")
-    say("  confirmed: latency (published offset minus clock offset) furthest from the median of its recording: %.2f s"
+    say("  agreeing: latency (published offset minus clock offset) furthest from the median of its recording: %.2f s"
         % lat[C.index].abs().max())
-    say("  confirmed: correlation at the lag, median %.2f (range %.2f to %.2f); windows flagged reliable, median %.2f; recorded "
+    say("  agreeing: correlation at the lag, median %.2f (range %.2f to %.2f); windows flagged reliable, median %.2f; recorded "
         "after exercise %d of %d" % (C.peak.median(), C.peak.min(), C.peak.max(), R.peak.median(), C.post.sum(), len(C)))
-    say("  confirmed: median IBI offset minus lag of their recordings, median %.2f ms; of the recordings of all reliable windows, "
+    say("  agreeing: median IBI offset minus lag of their recordings, median %.2f ms; of the recordings of all reliable windows, "
         "median %.2f ms" % (C.reference_record.map(med).median(), rec_med.median()))
     say("  differing: reproduced lag more than 50 ms from the IBI or fallback offset in %d of %d; within %g ms of the published "
         "offset in %d" % ((F.ibi_minus_lag_ms.abs() > 50).sum(), len(F), limit, (F.d.abs() <= limit).sum()))

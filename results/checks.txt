@@ -327,11 +327,11 @@ PUBLISHED RELIABILITY RULE (R-peak offset within 4 ms of the correlation lag)
     recordings whose median IBI offset minus lag is 0.5 to 1.5 ms: 16 recordings, 147 windows,  2 at the limit (1.4%)
     recordings whose median IBI offset minus lag is 1.5 to 2.5 ms: 21 recordings, 195 windows,  8 at the limit (4.1%)
     recordings whose median IBI offset minus lag is above 2.5 ms:   6 recordings,  55 windows, 14 at the limit (25.5%)
-  windows flagged unreliable with a signal-derived published offset: 33; published offset within 10 ms of the IBI or fallback offset (confirmed): 27; differing: 6
-  confirmed: published offset minus reproduced lag (ms): +0: 10, +2: 15, +4: 1, +6: 1
-  confirmed: published offset more than 4 ms from the lag: 1 of 27 (P14_watch_01_pre_exercise +6 ms, recording median +2.30 ms); IBI offset more than 4 ms from the lag: 1
-  confirmed: latency (published offset minus clock offset) furthest from the median of its recording: 0.47 s
-  confirmed: correlation at the lag, median 0.49 (range 0.15 to 0.91); windows flagged reliable, median 0.87; recorded after exercise 20 of 27
-  confirmed: median IBI offset minus lag of their recordings, median 1.23 ms; of the recordings of all reliable windows, median 1.04 ms
+  windows flagged unreliable with a signal-derived published offset: 33; published offset within 10 ms of the IBI or fallback offset (agreeing): 27; differing: 6
+  agreeing: published offset minus reproduced lag (ms): +0: 10, +2: 15, +4: 1, +6: 1
+  agreeing: published offset more than 4 ms from the lag: 1 of 27 (P14_watch_01_pre_exercise +6 ms, recording median +2.30 ms); IBI offset more than 4 ms from the lag: 1
+  agreeing: latency (published offset minus clock offset) furthest from the median of its recording: 0.47 s
+  agreeing: correlation at the lag, median 0.49 (range 0.15 to 0.91); windows flagged reliable, median 0.87; recorded after exercise 20 of 27
+  agreeing: median IBI offset minus lag of their recordings, median 1.23 ms; of the recordings of all reliable windows, median 1.04 ms
   differing: reproduced lag more than 50 ms from the IBI or fallback offset in 6 of 6; within 4 ms of the published offset in 5
 

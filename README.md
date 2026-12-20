@@ -1,6 +1,6 @@
 # smartwatch-12lead-ibi-alignment
 
-An independent check of the watch-to-12-lead alignment published with the PhysioNet dataset
+A second, independent watch-to-12-lead alignment, compared with the alignment published with the PhysioNet dataset
 [Simultaneous smartwatch and 12-lead electrocardiograms from healthy adults at rest before and after exercise, v1.0.0](https://physionet.org/content/smartwatch-and-12-lead-ecg/1.0.0/).
 
 Each 30 s smartwatch window is located in its 12-lead recording by matching sequences of
@@ -16,9 +16,9 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 
 ## Findings
 
-- **The published alignment is confirmed.** IBI matching synchronised all 601 windows flagged
-  reliable and contradicted none of their published offsets: half within 0.5 ms of the
-  published offset, 95% within 1.2 ms and all within 6.1 ms
+- **The two alignments agree.** IBI matching synchronised all 601 windows flagged reliable, and
+  the two offsets are within 0.5 ms of each other in half of them, within 1.2 ms in 95% and
+  within 6.1 ms in all
   (mean difference 0.04 ms, SD 0.72 ms). Nearly all of the published offsets lie on a 2 ms grid
   (626 of 647), which accounts for most of the difference: with the IBI offsets rounded to the
   same grid, 78% of paired beats are aligned to within 1 ms, against 77% with the published
@@ -149,7 +149,7 @@ python code/checks.py /path/to/dataset results/checks_part.txt --only steps,scat
 | `scatter` | Scatter of the paired beats about the fit, by group of windows, and with whole-sample watch times |
 | `beat_differences` | R-peak time differences that remain after alignment with the published offsets and with the IBI offsets (one offset per window, the same from the other half of the beats, as reported, and rounded to 2 ms), and the 2 ms grid on which nearly all of the published offsets lie |
 | `correlation` | The offset that maximises the correlation of the watch signal with lead I, against the offset given by the R-peaks, by recording and by participant |
-| `reliability_rule` | The published rule that the R-peak offset must lie within 4 ms of the unrefined correlation lag, with that lag reproduced: the reliable windows at the limit, by recording, and the windows flagged unreliable whose published offset is confirmed |
+| `reliability_rule` | The published rule that the R-peak offset must lie within 4 ms of the unrefined correlation lag, with that lag reproduced: the reliable windows at the limit, by recording, and the windows flagged unreliable in which the two offsets agree |
 
 `code/control_synthetic.py` is the nineteenth test: simulated windows with known offsets, which
 needs no dataset. `code/report_numbers.py` prints the numbers of the report's Results, including
