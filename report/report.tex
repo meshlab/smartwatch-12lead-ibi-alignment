@@ -1083,8 +1083,9 @@ The path from the electrodes to a stored sample is not documented for either dev
 samples at 512~Hz and exports its signal at 128~Hz using a filter that is not described
 \citep{puszkarski_dataset_2026}. The clocks of both devices are reported to the nearest second,
 and they were not synchronised with each other. Nothing is stated about the delay between a
-voltage at the electrodes and the sample that records it. In my experience this is typical of
-physiological recording systems, including those used at the bedside \citep{goodwin_truth_2023}.
+voltage at the electrodes and the sample that records it. This is typical of physiological
+recording systems. The manner in which medical devices assign timestamps to their samples is
+often undocumented, including in the devices used at the bedside \citep{goodwin_truth_2023}.
 The timing behaviour of a recording therefore has to be measured from the signals, as it is not
 available from the documentation.
 
@@ -1120,8 +1121,8 @@ Steps of this kind are also not rare. Eleven were found in the 38\% of the 12-le
 which the test was able to locate one, which corresponds to approximately one step every
 20~minutes, in recordings that were made under controlled conditions from healthy adults at
 rest. The smallest steps are undercounted, as only 30\% of the simulated steps of 1~ms were
-detected. Discontinuities in time were also described in signals recorded in an intensive care
-unit \citep{goodwin_truth_2023}. With these results in mind, a constant offset between two
+detected. Discontinuities in time were also described in signals recorded in intensive care
+units \citep{goodwin_truth_2023,ruffolo_pulse_2025}. With these results in mind, a constant offset between two
 recordings should be treated as an assumption to be tested, and not as a property of the data.
 
 That paper described two causes of a jump in the timing offset between two
@@ -1251,9 +1252,9 @@ this uncertainty visible to a user of the dataset.
 The results of this report repeatedly separate two properties of a synchronisation that are
 easily conflated. The first is its precision, i.e., how repeatably the offset between the two
 recordings can be measured. The second is its accuracy, i.e., how closely that offset describes
-the true relationship in time between the two recordings. In the terminology of
-\citet{goodwin_timing_2022}, these correspond to the temporal uncertainty and the timing error,
-respectively.
+the true relationship in time between the two recordings. The same distinction, between
+temporal uncertainty and temporal accuracy, is described in more detail by
+\citet{goodwin_timing_2022}.
 
 The precision can be quantified from the data, and it is high. The scatter of a paired beat
 about the fit for its window was 0.44~ms, an offset calculated from half of the beats in a window
@@ -1271,8 +1272,8 @@ delays and neither provides a reference for the other.
 
 Both properties are affected by characteristics of the recording chain that are not documented.
 Filtering and resampling within a device delay the signal by an unknown amount, which affects the
-accuracy, and they may be responsible for the larger scatter at the start of a watch window,
-which affects the precision. The manner in which a sample is measured shifts every offset by a
+accuracy. The larger scatter at the start of a watch window, the cause of which is not known,
+affects the precision. The manner in which a sample is measured shifts every offset by a
 constant. A sample rate that differs from its nominal value produces drift, which was negligible
 within a 30~s window in this dataset but which accumulates over a longer recording.
 Discontinuities in time displace a portion of a recording by several milliseconds and, if they
