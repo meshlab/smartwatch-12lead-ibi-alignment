@@ -19,21 +19,28 @@ sec:agreement,"Pooled drift rate within a window, with and without the second st
 sec:agreement,Mean per-beat offset by time in the window,code/report_numbers.py,,results/report_numbers.txt,MEAN PER-BEAT OFFSET BY TIME IN THE WINDOW
 sec:agreement,"Difference between the two device clocks, by recording",code/report_numbers.py,,results/report_numbers.txt,CLOCK GAP
 fig:summary,"Agreement with the published offsets, mean offset by time in the window, and clock gap",code/make_figures.py,,report/figures/fig2_summary.png,fig2_summary.png
+methods:R-peak time differences after alignment; sec:agreement,R-peak time differences that remain after alignment with the published offsets and with the IBI offsets; the grid on which the published offsets are stored,code/checks.py,beat_differences,results/checks.txt,"R-PEAK TIME DIFFERENCES AFTER ALIGNMENT, PUBLISHED AND IBI OFFSETS"
+fig:beatdiff,R-peak time differences after alignment with the published offsets and with the IBI offsets,code/make_figures.py,,report/figures/fig3_beat_differences.png,fig3_beat_differences.png
 sec:ibi; tab:status,"Windows synchronised by each route, and the IBI run lengths used",code/report_numbers.py,,results/report_numbers.txt,WINDOWS
 sec:ibi; tab:status; tab:signal; tab:clock,"Windows flagged as unreliable: confirmed, replaced or without an IBI solution; paired beats at the IBI offset and at the published offset",code/report_numbers.py,,results/report_numbers.txt,WINDOWS FLAGGED UNRELIABLE
 sec:signal,"Signal-derived published offsets that differ, in beat intervals",code/report_numbers.py,,results/report_numbers.txt,"SIGNAL-DERIVED PUBLISHED OFFSETS THAT DIFFER, IN BEAT INTERVALS"
-fig:overlay,"Distance of the watch beats from the nearest 12-lead beat at each offset, in the span drawn",code/report_numbers.py,,results/report_numbers.txt,FIGURE 3
-fig:overlay,Watch signal and lead I overlaid at the published offset and at the IBI offset,code/make_figures.py,,report/figures/fig3_overlay.png,fig3_overlay.png
+fig:overlay,"Distance of the watch beats from the nearest 12-lead beat at each offset, in the span drawn",code/report_numbers.py,,results/report_numbers.txt,FIGURE 4
+fig:overlay,Watch signal and lead I overlaid at the published offset and at the IBI offset,code/make_figures.py,,report/figures/fig4_overlay.png,fig4_overlay.png
 sec:fallback; tab:fallback,Windows located by the fallback: offsets and paired counts,code/report_numbers.py,,results/report_numbers.txt,WINDOWS WITHOUT AN IBI SOLUTION
 sec:fallback,Label given by the watch to the windows located by the fallback,code/checks.py,dataset,results/checks.txt,DATASET
 sec:fallback,Downward QRS deflection timed in place of the R-peak,code/checks.py,fiducial,results/checks.txt,TIMING POINT
 sec:fallback,Each IBI-synchronised window left out and recovered from its neighbours,code/checks.py,leave_one_out,results/checks.txt,"GAP-TOLERANT FALLBACK, LEAVE-ONE-OUT"
 sec:steps; tab:steps; tab:stage2,"Step test; size, time and origin of each step; sizes against whole numbers of samples; second-stage offsets and the part compared with the published offset; frequency of steps",code/checks.py,steps,results/checks.txt,STEPS WITHIN A WINDOW
-fig:steps,Per-beat offsets of the windows where a step fits best,code/make_figures.py,,report/figures/fig4_steps.png,fig4_steps.png
+fig:steps,Per-beat offsets of the windows where a step fits best,code/make_figures.py,,report/figures/fig5_steps.png,fig5_steps.png
+methods:Search for a cut at a step; sec:steps,"Jump statistic of the 12-lead signal and of the watch signal between the two beats of each step, and the share of cuts made at known times that the search finds",code/checks.py,step_origin,results/checks.txt,SEARCH FOR A CUT IN EITHER SIGNAL AT EACH STEP
+methods:Time of a step; sec:steps; tab:steptimes,"Interval for the time of each step between its two R-peaks, with lead I and with a combination of eight leads; number of calibration steps (also written to results/step_times.csv)",code/checks.py,step_times,results/checks.txt,TIME OF EACH STEP BETWEEN ITS TWO R-PEAKS
+fig:steptimes,"Intervals for the time of each step, on the watch signal between its two R-peaks",code/make_figures.py,,report/figures/fig6_step_times.png,fig6_step_times.png
 sec:steps,"Changes of several seconds in the clock gap, and transients and flat segments in the 12-lead signal",code/checks.py,interruptions,results/checks.txt,CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL
 sec:drift,"Distribution of the drift rate within a window, its standard error, and the weighted mean by participant",code/checks.py,steps,results/checks.txt,STEPS WITHIN A WINDOW
 sec:drift,"Rate of the 12-lead recording against the watch clock, from the clock gap across the windows of a recording",code/checks.py,clock_rate,results/checks.txt,"RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS"
-fig:drift,"Drift rate of each window, and each rate against its standard error",code/make_figures.py,,report/figures/fig5_drift.png,fig5_drift.png
+fig:drift,"Drift rate of each window, and each rate against its standard error",code/make_figures.py,,report/figures/fig7_drift.png,fig7_drift.png
 sec:start; tab:start,Residual of a beat by its time in the window; isolated 30 s segments of the 12-lead signal; correction of the mean error,code/checks.py,window_start,results/checks.txt,TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW
 sec:start,"Effect of the weights on the offsets, the drift rate and the step test",code/checks.py,weights,results/checks.txt,EFFECT OF WEIGHTING WATCH BEATS BY THEIR TIME IN THE WINDOW
 sec:scatter; tab:scatter,"Scatter of the paired beats by group of windows, and with whole-sample watch times",code/checks.py,scatter,results/checks.txt,SCATTER OF THE PAIRED BEATS ABOUT THE FIT
+methods:Correlation of the waveforms; sec:correlation,"Offset that maximises the correlation of the watch signal with lead I, against the offset given by the R-peaks, by recording and by participant",code/checks.py,correlation,results/checks.txt,OFFSET THAT MAXIMISES THE CORRELATION OF THE WAVEFORMS
+methods:Correlation of the waveforms; sec:correlation,"The published rule that the R-peak offset must lie within 4 ms of the unrefined correlation lag, with that lag reproduced: reliable windows at the limit, and the windows flagged unreliable whose offset is confirmed",code/checks.py,reliability_rule,results/checks.txt,PUBLISHED RELIABILITY RULE

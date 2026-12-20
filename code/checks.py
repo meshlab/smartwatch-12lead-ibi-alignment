@@ -21,6 +21,11 @@ Checks (names for --only):
     steps          steps in the per-beat offsets within a window (a line against a line
                    with one step), how often they occur, the drift estimate with and without
                    those windows, and the distribution of the drift rate across windows
+    step_times     when each step occurs between its two R-peaks: a 68% and a 95% interval from
+                   the timing of four segments of the beat against lead I, calibrated within the
+                   window; also written to ../results/step_times.csv
+    step_origin    a search for a cut in the 12-lead signal and in the watch signal at each step,
+                   with the share of cuts made at known times that the search finds
     clock_rate     rate of the 12-lead timeline against the watch's clock stamps across the
                    windows of a recording
     interruptions  changes of the clock gap of 2 s or more between windows, and transients
@@ -32,9 +37,15 @@ Checks (names for --only):
     weights        the whole alignment repeated with equal weights for all watch beats
     scatter        scatter of the paired beats about the fit, on one definition, by group of
                    windows, and with whole-sample watch times
+    beat_differences  R-peak time differences that remain after alignment with the published
+                   offsets and with the IBI offsets, and the 2 ms grid of the published offsets
+    correlation    the offset that maximises the correlation of the watch signal with lead I,
+                   against the offset given by the R-peaks
+    reliability_rule  the published rule that the R-peak offset must lie within 4 ms of the
+                   unrefined correlation lag, examined with a reproduction of that lag
 
 The default output is ../results/checks.txt (the text is also printed).
-All checks together take about nine minutes.
+All checks together take about eighteen minutes.
 """
 import io
 import os
@@ -49,14 +60,16 @@ import pandas as pd
 import wfdb
 from scipy import stats
 
+import step_location as sl
 import sync_pipeline as sp
 from run_alignment import (CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, WINDOW_S, align_dataset, read_signal,
                            watch_beat_weight)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "checks.txt")
-ALL = ("dataset", "mismatched", "degraded", "leave_one_out", "leads", "fiducial", "steps", "clock_rate", "interruptions",
-       "window_start", "subsample", "weights", "scatter")
+ALL = ("dataset", "mismatched", "degraded", "leave_one_out", "leads", "fiducial", "steps", "step_times", "step_origin",
+       "clock_rate", "interruptions", "window_start", "subsample", "weights", "scatter", "beat_differences", "correlation",
+       "reliability_rule")
 
 
 def check_dataset(dataset_dir, table, say):
@@ -989,6 +1002,459 @@ def check_scatter(table, details, say):
         % (len(fb), fb.min(), fb.max()))
 
 
+EIGHT_LEADS = ("I", "II", "V1", "V2", "V3", "V4", "V5", "V6")
+STEP_TIMES_CSV = os.path.join(HERE, "..", "results", "step_times.csv")
+
+
+def read_leads(dataset_dir, participant, record, leads=EIGHT_LEADS):
+    """The named leads of a 12-lead recording, one column each (mV)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rec = wfdb.rdrecord(os.path.join(dataset_dir, participant, record))
+    return rec.p_signal[:, [rec.sig_name.index(lead) for lead in leads]]
+
+
+def offset_steps(table, details):
+    """The windows with a step in the timing offset (step_kind ``timeline``), largest step first:
+    the paired beats, the first beat after the step, the offset line before the step (s) and the
+    size of the step with its standard error (s)."""
+    out = []
+    for r in table[table.step_kind == "timeline"].itertuples():
+        model = details["steps"][r.watch_record]
+        t, _, median = sp.per_beat_offsets(details["beats_watch"][r.watch_record], details["beats_ref"][r.reference_record],
+                                           details["fits"][r.watch_record], WINDOW_S, absolute=True)
+        coef = model["coef"]
+        out.append(dict(row=r, t=t, k=int(model["k"]), line=(median + coef[0] / 1e3, coef[1] / 1e3),
+                        step=model["step_ms"] / 1e3, step_se=model["step_se"] / 1e3))
+    return sorted(out, key=lambda s: s["step"])
+
+
+def check_step_times(dataset_dir, table, details, say, out_csv=STEP_TIMES_CSV):
+    """When each step occurs between its two R-peaks: a 68% and a 95% interval from the timing of
+    four segments of the beat against lead I, calibrated within the window (step_location.py),
+    and the same with the watch matched to a combination of eight leads."""
+    S = offset_steps(table, details)
+    say("  steps in the timing offset: %d. Each lies between two R-peaks; the intervals below narrow that with the S wave, "
+        "T wave, P wave and Q wave of the watch signal timed against lead I" % len(S))
+    say("  f = share of the segment that has shifted, with its standard error; z = standard errors at which 95% of the "
+        "steps made at known times in the same window are accepted; times in s in the watch window")
+    say("  %-27s %6s %8s %8s %6s | %8s %8s %6s | %8s %8s %6s | %5s %6s %5s  %s"
+        % ("window", "step", "R before", "R after", "RR ms", "95% from", "to", "ms", "68% from", "to", "ms", "z95", "trials", "fits", "f of S, T, P, Q"))
+    rows = []
+    for i, s in enumerate(S):
+        r = s["row"]
+        watch = read_signal(dataset_dir, r.participant, r.watch_record)
+        leads = read_leads(dataset_dir, r.participant, r.reference_record)
+        one = sl.step_time_interval(watch, leads[:, 0], s["t"], s["k"], s["line"], s["step"], s["step_se"], seed=100 + i)
+        weights, corr_one, corr_eight = sl.lead_combination(watch, leads, s["t"], s["k"], s["line"], s["step"])
+        eight = sl.step_time_interval(watch, leads @ weights, s["t"], s["k"], s["line"], s["step"], s["step_se"], seed=200 + i)
+        rr = one["r_after"] - one["r_before"]
+        segs = "  ".join("%s %s" % (name, "%+.2f +- %.2f" % (v["f"], np.hypot(v["se"], sl.MODEL_ERROR)) if v["used"] else "-")
+                         for name, v in one["segments"].items())
+        say("  %-27s %6.1f %8.3f %8.3f %6.0f | %8.3f %8.3f %6.0f | %8.3f %8.3f %6.0f | %5.2f %6d %5s  %s"
+            % (r.watch_record, 1e3 * s["step"], one["r_before"], one["r_after"], 1e3 * rr, one[0.95]["lo"], one[0.95]["hi"],
+               1e3 * (one[0.95]["hi"] - one[0.95]["lo"]), one[0.68]["lo"], one[0.68]["hi"], 1e3 * (one[0.68]["hi"] - one[0.68]["lo"]),
+               one[0.95]["z"], one["trials"], "yes" if one["consistent"] else "no", segs))
+        rows.append(dict(watch_record=r.watch_record, step_ms=1e3 * s["step"], samples=one["n_samples"], r_before_s=one["r_before"], r_after_s=one["r_after"],
+                         lo95_s=one[0.95]["lo"], hi95_s=one[0.95]["hi"], lo68_s=one[0.68]["lo"], hi68_s=one[0.68]["hi"],
+                         segments_consistent=one["consistent"], z95=one[0.95]["z"], z68=one[0.68]["z"], calibration_steps=one["trials"],
+                         typical_width95_s=one[0.95]["typical_width"],
+                         eight_lo95_s=eight[0.95]["lo"], eight_hi95_s=eight[0.95]["hi"], eight_lo68_s=eight[0.68]["lo"], eight_hi68_s=eight[0.68]["hi"],
+                         eight_segments_consistent=eight["consistent"], correlation_lead_I=corr_one, correlation_eight_leads=corr_eight))
+    T = pd.DataFrame(rows)
+    rr = T.r_after_s - T.r_before_s
+    w95, w68 = T.hi95_s - T.lo95_s, T.hi68_s - T.lo68_s
+    e95, e68 = T.eight_hi95_s - T.eight_lo95_s, T.eight_hi68_s - T.eight_lo68_s
+    say("  95%% interval: narrower than 200 ms in %d of %d steps, narrower than 90%% of the beat interval in %d; "
+        "68%% interval: narrower than half the beat interval in %d" % ((w95 < 0.2).sum(), len(T), (w95 < 0.9 * rr).sum(), (w68 < 0.5 * rr).sum()))
+    say("  steps whose segments accept no time between the two R-peaks at the 68%% level (the whole beat interval is given): %d (%s)"
+        % ((~T.segments_consistent).sum(), ", ".join(T.watch_record[~T.segments_consistent]) or "none"))
+    narrowed = T[w95 < 0.9 * rr]
+    say("  width of the 95%% interval in the steps that are narrowed: %s"
+        % "; ".join("%s %.0f ms (68%%: %.0f ms)" % (a, 1e3 * b, 1e3 * c) for a, b, c in zip(narrowed.watch_record, w95[narrowed.index], w68[narrowed.index])))
+    say("  the other steps are known to within their beat interval: %.0f to %.0f ms" % (1e3 * rr[w95 >= 0.9 * rr].min(), 1e3 * rr[w95 >= 0.9 * rr].max()))
+    say("  widths of the calibration steps' 95%% intervals in the same windows, median: %.0f to %.0f ms"
+        % (1e3 * T.typical_width95_s.min(), 1e3 * T.typical_width95_s.max()))
+    say("  with the watch matched to a combination of eight leads (correlation with the watch %.2f to %.2f, against %.2f to %.2f for lead I):"
+        % (T.correlation_eight_leads.min(), T.correlation_eight_leads.max(), T.correlation_lead_I.min(), T.correlation_lead_I.max()))
+    for a, b, c, d, e in zip(T.watch_record, w95, e95, w68, e68):
+        if min(b, c) < 0.9 * rr[T.watch_record == a].iloc[0] or min(d, e) < 0.5 * rr[T.watch_record == a].iloc[0]:
+            say("    %-27s 95%%: %4.0f ms (lead I %4.0f ms)   68%%: %4.0f ms (lead I %4.0f ms)" % (a, 1e3 * c, 1e3 * b, 1e3 * e, 1e3 * d))
+    os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
+    T.round(6).to_csv(out_csv, index=False)
+    say("  written: results/%s" % os.path.basename(out_csv))
+
+
+def check_step_origin(dataset_dir, table, details, say, sizes=(1, 2, 3, 5), n_trials=60, seed=17):
+    """Is there a cut in either signal at a step? The jump statistic between the two beats of each
+    step against the other beat intervals, for the 12-lead signal (eight leads) and for the watch
+    signal, with the share of cuts made at known times that the same test finds."""
+    S = offset_steps(table, details)
+    rng = np.random.default_rng(seed)
+    say("  12-lead signal: largest jump statistic (summed over eight leads) between the two beats of each step, and the "
+        "share of the recording's other beat intervals with a smaller largest value")
+    hits = {n: [0, 0, 0] for n in sizes}
+    pct = []
+    for s in S:
+        r = s["row"]
+        leads = read_leads(dataset_dir, r.participant, r.reference_record)
+        beats = details["beats_ref"][r.reference_record]
+        times = (np.arange(len(leads)) + 1) / FS_REF
+        z, scale = sl.reference_jump_z(leads, beats)
+        after = s["t"][s["k"]] + s["line"][0] + s["line"][1] * s["t"][s["k"]] + s["step"]
+        m = int(np.argmin(np.abs(beats - after)))
+        null = sl.interval_maxima(z, times, beats, 0.08, skip=m)
+        here = (times > beats[m - 1] + 0.08) & (times < beats[m] - 0.08)
+        pct.append(100 * (null < z[here].max()).mean())
+        say("    %-27s %2d samples   jump %6.1f   %5.1f%% of %d intervals smaller" % (r.watch_record, round(-s["step"] * FS_REF), z[here].max(), pct[-1], len(null)))
+        p90, p99 = np.percentile(null, [90, 99])
+        for n in sizes:
+            for _ in range(n_trials):
+                j = int(rng.integers(2, len(beats) - 1))
+                lo, hi = int((beats[j - 1] + 0.08) * FS_REF) + 45, int((beats[j] - 0.08) * FS_REF) - 45
+                if j == m or hi <= lo:
+                    continue
+                at = int(rng.integers(lo, hi))
+                cut = sl.with_step(leads[at - 40:at + 40 + n], 40, n)
+                zj = ((sl.jump_statistic(cut) / scale) ** 2).sum(axis=1)[36:43].max()
+                hits[n][0] += 1; hits[n][1] += zj > p90; hits[n][2] += zj > p99
+    say("  steps above the 90th percentile of their recording: %d of %d (largest %.1f%%)" % (sum(p > 90 for p in pct), len(pct), max(pct)))
+    say("  cuts of 1, 2, 3 and 5 samples made at random times in the same recordings (%d of each size): above the recording's "
+        "90th percentile %s; above its 99th percentile %s"
+        % (hits[sizes[0]][0], ", ".join("%.0f%%" % (100 * hits[n][1] / hits[n][0]) for n in sizes),
+           ", ".join("%.0f%%" % (100 * hits[n][2] / hits[n][0]) for n in sizes)))
+    say("  watch signal: largest jump statistic between the two beats of each step against the window's other beat intervals, and "
+        "the share of simulated additions of the same number of samples (at 512 Hz, before a 24 Hz low-pass and the "
+        "reduction to 128 Hz) whose jump exceeds the window's 90th percentile")
+    wp, power = [], []
+    for s in S:
+        r = s["row"]
+        watch = read_signal(dataset_dir, r.participant, r.watch_record)
+        t, k = s["t"], s["k"]
+        z, ts = sl.watch_jump_z(watch, t, (t[k - 1], t[k]))
+        null = sl.interval_maxima(z, ts, t, 0.05, skip=k)
+        here = (ts > t[k - 1] + 0.05) & (ts < t[k] - 0.05) & np.isfinite(z)
+        wp.append(100 * (null < z[here].max()).mean())
+        n = int(round(-s["step"] * FS_REF))
+        found = made = 0
+        for _ in range(n_trials):
+            m = int(rng.integers(3, len(t) - 2))
+            if m == k:
+                continue
+            tau = float(rng.uniform(t[m - 1] + 0.06, t[m] - 0.06))
+            added, plain = sl.watch_with_added_samples(watch, tau, n)
+            z2, _ = sl.watch_jump_z(added, t + (t > tau) * n / 512.0, (t[k - 1], t[k]))
+            zb, _ = sl.watch_jump_z(plain, t, (t[k - 1], t[k]))
+            near = (np.abs(ts - tau) < 0.04) & np.isfinite(z2)
+            if near.any():
+                made += 1
+                found += z2[near].max() > np.percentile(sl.interval_maxima(zb, ts, t, 0.05, skip=k), 90)
+        power.append(100 * found / max(made, 1))
+        say("    %-27s %5.1f%% of %d intervals smaller   simulated additions found: %3.0f%% of %d" % (r.watch_record, wp[-1], len(null), power[-1], made))
+    say("  steps above the 90th percentile of their window: %d of %d (largest %.1f%%); simulated additions found: %.0f%% to %.0f%%"
+        % (sum(p > 90 for p in wp), len(wp), max(wp), min(power), max(power)))
+
+
+BEAT_DIFFERENCE_FORMS = (
+    ("published", "published offset"),
+    ("ibi", "one IBI offset per window"),
+    ("ibi_other_half", "one IBI offset, from the other half of the window's beats"),
+    ("ibi_reported", "IBI as reported (line; two offsets at a step)"),
+    ("ibi_grid", "one IBI offset, rounded to one 12-lead sample (2 ms)"))
+
+
+def _nearest(tr, pred):
+    """Index of the 12-lead beat nearest each predicted time."""
+    j = np.clip(np.searchsorted(tr, pred), 1, len(tr) - 1)
+    return np.where(np.abs(tr[j - 1] - pred) < np.abs(tr[j] - pred), j - 1, j)
+
+
+def beat_differences(table, details, tol=0.050, weight=watch_beat_weight):
+    """R-peak time differences that remain after a window is aligned, one row per watch beat.
+
+    A difference is the 12-lead R-peak time minus the watch R-peak time minus the offset of the
+    window (ms), with both R-peak times refined as in the rest of the analysis. A watch beat is
+    paired with the nearest 12-lead beat within ``tol`` seconds at the offset in question. The
+    columns differ in the offset that is used:
+
+        published        the published offset of the window
+        ibi              one IBI offset per window: the weighted mean of the window's per-beat
+                         offsets (weights by time in the window), over the beats within 10 ms
+                         of their median
+        ibi_other_half   the same, calculated from the even-numbered beats for an odd-numbered
+                         beat and from the odd-numbered beats for an even-numbered one
+        ibi_reported     the alignment as reported: the fitted line, and a line with a step in
+                         the windows with a jump in the timing offset
+        ibi_grid         ``ibi`` rounded to the nearest 12-lead sample in the dataset's
+                         definition of the offset, the grid on which nearly all of the
+                         published offsets lie
+    """
+    rows = []
+    for r in table.itertuples():
+        tw = np.asarray(details["beats_watch"][r.watch_record])
+        tr = np.asarray(details["beats_ref"][r.reference_record])
+        fit = details["fits"][r.watch_record]
+        jump = isinstance(r.step_kind, str) and r.step_kind == "timeline"
+        line = fit["offset"] + fit["slope"] * tw
+        j = _nearest(tr, tw + line)
+        o = tr[j] - tw
+        paired = np.abs(o - line) < tol
+        published = r.published_offset_s + CONV
+        o_pub = tr[_nearest(tr, tw + published)] - tw
+        paired_pub = np.abs(o_pub - published) < tol
+        w = weight(tw) if weight is not None else np.ones(len(tw))
+        inlier = paired & (np.abs(o - np.median(o[paired])) < 0.010) if paired.any() else paired
+        one = np.sum(w[inlier] * o[inlier]) / np.sum(w[inlier]) if inlier.sum() >= 4 else np.nan
+        other = np.full(len(tw), np.nan)
+        index = np.arange(len(tw))
+        for parity in (0, 1):
+            use = inlier & (index % 2 == parity)
+            if use.sum() >= 3:
+                other[index % 2 != parity] = np.sum(w[use] * o[use]) / np.sum(w[use])
+        if jump:
+            model = details["steps"][r.watch_record]
+            t, _, median = sp.per_beat_offsets(tw, tr, fit, WINDOW_S, absolute=True)
+            coef = model["coef"]
+            line = (median + coef[0] / 1e3 + coef[1] / 1e3 * tw
+                    + np.where(tw >= t[int(model["k"])] - 1e-9, model["step_ms"] / 1e3, 0.0))
+        grid = np.round((one - CONV) * FS_REF) / FS_REF + CONV
+        for i in range(len(tw)):
+            rows.append((r.watch_record, bool(r.published_alignment_reliable), jump, tw[i],
+                         1e3 * (o_pub[i] - published) if paired_pub[i] else np.nan,
+                         1e3 * (o[i] - one) if paired[i] else np.nan,
+                         1e3 * (o[i] - other[i]) if paired[i] else np.nan,
+                         1e3 * (o[i] - line[i]) if paired[i] else np.nan,
+                         1e3 * (o[i] - grid) if paired[i] else np.nan))
+    return pd.DataFrame(rows, columns=["watch_record", "reliable", "jump", "t"] + [c for c, _ in BEAT_DIFFERENCE_FORMS])
+
+
+def check_beat_differences(table, details, say, far=10.0):
+    """R-peak time differences after alignment with the published offsets and with the IBI offsets,
+    in the windows flagged reliable, and the 2 ms grid on which nearly all published offsets lie."""
+    D = beat_differences(table, details)
+    R = D[D.reliable]
+
+    def line(label, v):
+        v = v.dropna()
+        u = v[v.abs() <= far]
+        q = np.percentile(u, [2.5, 25, 75, 97.5])
+        say("  %-58s beats %5d, beyond %g ms %3d; within 1 ms %.1f%%, within 2 ms %.1f%%; interquartile range %+.2f to %+.2f "
+            "(%.2f ms wide); central 95%% %+.2f to %+.2f; robust SD %.2f, SD %.2f, mean %+.2f"
+            % (label, len(v), far, (v.abs() > far).sum(), 100 * (v.abs() <= 1).mean(), 100 * (v.abs() <= 2).mean(), q[1], q[2],
+               q[2] - q[1], q[0], q[3], 1.4826 * np.median(np.abs(u - u.median())), u.std(ddof=1), u.mean()))
+
+    say("  difference = 12-lead R-peak time minus watch R-peak time minus the offset of the window (ms), both times refined "
+        "with a parabola; a watch beat is paired with the nearest 12-lead beat within 50 ms")
+    say("  robust SD = 1.4826 times the median absolute deviation; SD and mean over the beats within %g ms" % far)
+    say("  windows flagged reliable: %d" % R.watch_record.nunique())
+    for col, label in BEAT_DIFFERENCE_FORMS:
+        line(label, R[col])
+    late = R[R.t > 1.0]
+    say("  the same without the watch beats in the first second of a window:")
+    for col, label in BEAT_DIFFERENCE_FORMS[:2]:
+        line("  " + label, late[col])
+    ok = R[(R.published.abs() <= far) & (R.ibi.abs() <= far)]
+    rms = ok.groupby("watch_record")[["published", "ibi", "ibi_other_half"]].agg(lambda v: np.sqrt(np.mean(v.dropna() ** 2)))
+    say("  per window, root mean square of the differences (ms), median (interquartile range) over %d windows:" % len(rms))
+    for col, label in BEAT_DIFFERENCE_FORMS[:3]:
+        say("    %-58s %.2f (%.2f to %.2f)" % (label, rms[col].median(), rms[col].quantile(0.25), rms[col].quantile(0.75)))
+    say("    the published offset gives the smaller value than one IBI offset in %d of %d windows, and than the IBI offset "
+        "from the other half of the beats in %d" % ((rms.published < rms.ibi).sum(), len(rms), (rms.published < rms.ibi_other_half).sum()))
+    mean = ok.groupby("watch_record")[["published", "ibi_other_half"]].mean()
+    say("  per window, mean difference: SD %.2f ms at the published offset (central 95%% %+.2f to %+.2f); SD %.2f ms at the IBI "
+        "offset from the other half of the beats (central 95%% %+.2f to %+.2f)"
+        % (mean.published.std(ddof=1), *np.percentile(mean.published, [2.5, 97.5]), mean.ibi_other_half.std(ddof=1),
+           *np.percentile(mean.ibi_other_half.dropna(), [2.5, 97.5])))
+    J = R[R.jump]
+    say("  the %d windows with a jump in the timing offset (%d paired beats), SD of the differences within %g ms: published "
+        "offset %.2f ms; one IBI offset %.2f ms; IBI as reported, two offsets %.2f ms"
+        % (J.watch_record.nunique(), J.ibi.notna().sum(), far, *[J.loc[J[c].abs() <= far, c].std(ddof=1)
+                                                               for c in ("published", "ibi", "ibi_reported")]))
+
+    say("  grid of the published offsets (the dataset gives offset_s in whole milliseconds):")
+    k = table.published_offset_s * FS_REF
+    on_grid = np.abs(k - np.round(k)) < 1e-6
+    whole_ms = np.abs(table.published_offset_s * 1e3 - np.round(table.published_offset_s * 1e3)) < 1e-6
+    say("    published offsets that are a whole number of milliseconds: %d of %d" % (whole_ms.sum(), len(table)))
+    say("    published offsets that are a whole number of 12-lead samples (%g ms): %d of %d; the others by method: %s"
+        % (1e3 / FS_REF, on_grid.sum(), len(table), ", ".join("%s %d" % kv for kv in table.published_align_method[~on_grid].value_counts().items())))
+    P = table[table.published_alignment_reliable & table.step_kind.isna() & (table.sync_status == "ibi_matching")]
+    apart = np.round(P.ibi_offset_s * FS_REF) - np.round(P.published_offset_s * FS_REF)
+    say("    windows flagged reliable, without a step: %d; the IBI offset rounds to the published sample in %d (%.1f%%), "
+        "and to within one sample of it in %d (%.1f%%)"
+        % (len(P), (apart == 0).sum(), 100 * (apart == 0).mean(), (apart.abs() <= 1).sum(), 100 * (apart.abs() <= 1).mean()))
+    say("    SD of a value rounded to a grid of %g ms, from the rounding alone: %.2f ms" % (1e3 / FS_REF, 1e3 / FS_REF / np.sqrt(12)))
+
+
+def correlation_lags(dataset_dir, table, details, reach=0.040, grid=0.001, skip_start=1.5, skip_end=0.3):
+    """For every window, the offset that maximises the correlation of the two waveforms, as a
+    difference from the offset given by the R-peaks.
+
+    Both signals are filtered as for beat timing (0.5 to 40 Hz and a 50 Hz notch). The watch
+    signal is kept at 128 Hz and lead I is read at the matching times with a cubic spline, placed
+    by the fitted line of the window plus a lag. The lag runs from -reach to +reach in steps of
+    ``grid`` seconds, and the maximum of the Pearson correlation is refined with a parabola. The
+    first ``skip_start`` and the last ``skip_end`` seconds of the window are left out.
+    """
+    from scipy.interpolate import CubicSpline
+    lags = np.arange(-reach, reach + grid / 2, grid)
+    rows, current, spline = [], None, None
+    for r in table.itertuples():
+        if r.reference_record != current:
+            ref = sp._prep(read_signal(dataset_dir, r.participant, r.reference_record, REFERENCE_LEAD), FS_REF)
+            spline = CubicSpline((np.arange(len(ref)) + 1) / FS_REF, ref, extrapolate=False)
+            current = r.reference_record
+        fit = details["fits"][r.watch_record]
+        w = sp._prep(read_signal(dataset_dir, r.participant, r.watch_record), FS_WATCH)
+        ts = (np.arange(len(w)) + 1) / FS_WATCH
+        use = (ts > skip_start) & (ts < ts[-1] - skip_end)
+        base = ts[use] + fit["offset"] + fit["slope"] * ts[use]
+        cc = np.full(len(lags), np.nan)
+        for i, lag in enumerate(lags):
+            y = spline(base + lag)
+            ok = np.isfinite(y)
+            if ok.sum() > 1000:
+                cc[i] = np.corrcoef(w[use][ok], y[ok])[0, 1]
+        lag_ms = peak = np.nan
+        if np.isfinite(cc).all():
+            j = int(np.argmax(cc))
+            peak = cc[j]
+            if 0 < j < len(cc) - 1:
+                a, b, c = cc[j - 1], cc[j], cc[j + 1]
+                shift = 0.5 * (a - c) / (a - 2 * b + c)
+                lag_ms, peak = 1e3 * (lags[j] + shift * grid), b - 0.25 * (a - c) * shift
+        rows.append(dict(watch_record=r.watch_record, participant=r.participant, reference_record=r.reference_record,
+                         reliable=bool(r.published_alignment_reliable), step=isinstance(r.step_kind, str), lag_ms=lag_ms,
+                         peak=peak, ibi_minus_published_ms=r.ibi_minus_published_ms))
+    return pd.DataFrame(rows)
+
+
+def check_correlation(dataset_dir, table, details, say):
+    """The offset that maximises the correlation of the watch signal with lead I, against the
+    offset given by the R-peaks."""
+    X = correlation_lags(dataset_dir, table, details)
+    say("  lag = offset that maximises the correlation of the watch signal with lead I, minus the offset of the fitted line "
+        "through the R-peaks (ms); searched within 40 ms; both signals at 0.5 to 40 Hz with a 50 Hz notch; watch at 128 Hz")
+    for label, sel in (("flagged reliable, without a step", X.reliable & ~X.step), ("flagged unreliable, without a step", ~X.reliable & ~X.step)):
+        v = X.lag_ms[sel]
+        none = v.isna().sum()
+        v = v.dropna()
+        q = np.percentile(v, [2.5, 25, 75, 97.5])
+        say("  %-36s windows %d (no maximum within 40 ms: %d); mean %+.2f, median %+.2f, SD %.2f; interquartile range %+.2f "
+            "to %+.2f; central 95%% %+.2f to %+.2f; beyond 2 ms %d, beyond 4 ms %d"
+            % (label, len(v), none, v.mean(), v.median(), v.std(ddof=1), q[1], q[2], q[0], q[3], (v.abs() > 2).sum(), (v.abs() > 4).sum()))
+    G = X[X.reliable & ~X.step].dropna(subset=["lag_ms"])
+    by_rec = G.groupby("reference_record").lag_ms
+    med, sd = by_rec.median(), by_rec.std(ddof=1)
+    say("  by 12-lead recording (%d, windows flagged reliable without a step): median lag %+.2f to %+.2f ms, SD of the medians "
+        "%.2f ms; SD of the lag within a recording: median %.2f ms (range %.2f to %.2f)"
+        % (len(med), med.min(), med.max(), med.std(ddof=1), sd.median(), sd.min(), sd.max()))
+    by_part = G.groupby("participant").lag_ms.median()
+    say("  by participant (%d): median lag %+.2f to %+.2f ms; below -1 ms in %d, below -2 ms in %d"
+        % (len(by_part), by_part.min(), by_part.max(), (by_part < -1).sum(), (by_part < -2).sum()))
+    pre = G[G.reference_record.str.contains("pre_exercise")].groupby("participant").lag_ms.median()
+    post = G[G.reference_record.str.contains("post_exercise")].groupby("participant").lag_ms.median()
+    both = pd.concat([pre, post], axis=1, keys=["pre", "post"]).dropna()
+    say("  median lag before and after exercise, by participant (%d): correlation %.2f; after minus before, mean %+.2f ms, SD %.2f ms"
+        % (len(both), np.corrcoef(both.pre, both.post)[0, 1], (both.post - both.pre).mean(), (both.post - both.pre).std(ddof=1)))
+    for label, sel in (("flagged reliable", X.reliable & ~X.step), ("flagged unreliable", ~X.reliable & ~X.step)):
+        p = X.peak[sel].dropna()
+        say("  correlation at the maximum, windows %s: median %.2f (5th to 95th percentile %.2f to %.2f)"
+            % (label, p.median(), p.quantile(0.05), p.quantile(0.95)))
+    say("  correlation between the lag and the published offset minus the IBI offset, windows flagged reliable without a step: %.2f"
+        % np.corrcoef(G.lag_ms, -G.ibi_minus_published_ms)[0, 1])
+
+
+def published_correlation_lags(dataset_dir, table, reach_s=6.0):
+    """The unrefined cross-correlation lag of the published alignment, reproduced for every window
+    whose published offset is derived from the signals.
+
+    As the dataset describes its procedure: the watch window is upsampled from 128 to 500 Hz
+    (polyphase, 125/32), both signals are filtered at 0.5 to 40 Hz with a 50 Hz notch, and the lag
+    is the position, in whole 12-lead samples, at which the Pearson correlation of the window
+    with lead I is greatest. The search here covers ``reach_s`` seconds either side of the
+    published offset.
+    """
+    from scipy import signal
+
+    def sliding_pearson(ref, w):
+        n = len(w)
+        wz = (w - w.mean()) / w.std()
+        num = signal.correlate(ref, wz, mode="valid")
+        c1 = np.concatenate([[0.0], np.cumsum(ref)])
+        c2 = np.concatenate([[0.0], np.cumsum(ref ** 2)])
+        mean = (c1[n:] - c1[:-n]) / n
+        sd = np.sqrt(np.maximum((c2[n:] - c2[:-n]) / n - mean ** 2, 1e-30))
+        return num / (n * sd)
+
+    reach = int(round(reach_s * FS_REF))
+    rows, current, ref = [], None, None
+    for r in table[table.published_align_method != "clock_median_latency"].itertuples():
+        if r.reference_record != current:
+            ref = sp._prep(read_signal(dataset_dir, r.participant, r.reference_record, REFERENCE_LEAD), FS_REF)
+            current = r.reference_record
+        w = sp._prep(signal.resample_poly(read_signal(dataset_dir, r.participant, r.watch_record), 125, 32), FS_REF)
+        centre = int(round(r.published_offset_s * FS_REF))
+        lo, hi = max(0, centre - reach), min(len(ref) - len(w), centre + reach)
+        cc = sliding_pearson(ref[lo:hi + len(w)], w)
+        k = lo + int(np.argmax(cc))
+        rows.append(dict(watch_record=r.watch_record, reference_record=r.reference_record,
+                         reliable=bool(r.published_alignment_reliable), method=r.published_align_method,
+                         post=r.condition == "post_exercise", lag_s=k / FS_REF, peak=float(cc.max()),
+                         published_minus_lag_ms=1e3 * (r.published_offset_s - k / FS_REF),
+                         ibi_minus_lag_ms=1e3 * (r.ibi_offset_s - k / FS_REF),
+                         ibi_minus_published_ms=r.ibi_minus_published_ms,
+                         latency_s=r.published_offset_s - r.clock_offset_s))
+    return pd.DataFrame(rows)
+
+
+def check_reliability_rule(dataset_dir, table, say, limit=4.0, confirmed_within=10.0):
+    """The published rule that a window is reliable only if its R-peak offset is within 4 ms of the
+    unrefined correlation lag, examined with a reproduction of that lag."""
+    X = published_correlation_lags(dataset_dir, table)
+    X["d"] = np.round(X.published_minus_lag_ms).astype(int)
+    say("  lag = unrefined cross-correlation lag of the published procedure, reproduced: watch upsampled to 500 Hz, both signals "
+        "at 0.5 to 40 Hz with a 50 Hz notch, greatest Pearson correlation within 6 s of the published offset, in whole 12-lead samples")
+    say("  windows with a signal-derived published offset: %d (reliable %d, unreliable %d); the other %d are clock-based"
+        % (len(X), X.reliable.sum(), (~X.reliable).sum(), len(table) - len(X)))
+    plain = X[X.method == "xcorr"]
+    say("  windows whose published offset is the unrefined lag itself (align_method xcorr): %d; published offset minus reproduced "
+        "lag: %s ms" % (len(plain), ", ".join("%+d" % v for v in plain.d)))
+    R = X[X.reliable]
+    say("  windows flagged reliable: published offset minus reproduced lag (ms): %s; beyond %g ms: %d"
+        % (", ".join("%+d: %d" % kv for kv in R.d.value_counts().sort_index().items()), limit, (R.d.abs() > limit).sum()))
+    say("  windows flagged reliable: IBI offset minus reproduced lag: median %+.2f ms (range %+.2f to %+.2f); beyond %g ms: %d"
+        % (R.ibi_minus_lag_ms.median(), R.ibi_minus_lag_ms.min(), R.ibi_minus_lag_ms.max(), limit, (R.ibi_minus_lag_ms.abs() > limit).sum()))
+    med = R.groupby("reference_record").ibi_minus_lag_ms.median()
+    at_limit = R.d.abs() == int(limit)
+    rec_med = R.reference_record.map(med)
+    say("  windows flagged reliable whose published offset is exactly %g ms from the lag: %d" % (limit, at_limit.sum()))
+    for label, sel in (("below 0.5 ms", rec_med < 0.5), ("0.5 to 1.5 ms", (rec_med >= 0.5) & (rec_med < 1.5)),
+                       ("1.5 to 2.5 ms", (rec_med >= 1.5) & (rec_med < 2.5)), ("above 2.5 ms", rec_med >= 2.5)):
+        say("    recordings whose median IBI offset minus lag is %-14s %2d recordings, %3d windows, %2d at the limit (%.1f%%)"
+            % (label + ":", R.reference_record[sel].nunique(), sel.sum(), (at_limit & sel).sum(), 100 * (at_limit & sel).sum() / max(sel.sum(), 1)))
+    U = X[~X.reliable].copy()
+    U["confirmed"] = U.ibi_minus_published_ms.abs() <= confirmed_within
+    C, F = U[U.confirmed], U[~U.confirmed]
+    say("  windows flagged unreliable with a signal-derived published offset: %d; published offset within %g ms of the IBI or "
+        "fallback offset (confirmed): %d; differing: %d" % (len(U), confirmed_within, len(C), len(F)))
+    say("  confirmed: published offset minus reproduced lag (ms): %s" % ", ".join("%+d: %d" % kv for kv in C.d.value_counts().sort_index().items()))
+    over = C[C.d.abs() > limit]
+    say("  confirmed: published offset more than %g ms from the lag: %d of %d (%s); IBI offset more than %g ms from the lag: %d"
+        % (limit, len(over), len(C), ", ".join("%s %+d ms, recording median %+.2f ms" % (w, d, med.get(rr, np.nan))
+                                               for w, d, rr in zip(over.watch_record, over.d, over.reference_record)),
+           limit, (C.ibi_minus_lag_ms.abs() > limit).sum()))
+    lat = X.latency_s - X.groupby("reference_record").latency_s.transform("median")
+    say("  confirmed: latency (published offset minus clock offset) furthest from the median of its recording: %.2f s"
+        % lat[C.index].abs().max())
+    say("  confirmed: correlation at the lag, median %.2f (range %.2f to %.2f); windows flagged reliable, median %.2f; recorded "
+        "after exercise %d of %d" % (C.peak.median(), C.peak.min(), C.peak.max(), R.peak.median(), C.post.sum(), len(C)))
+    say("  confirmed: median IBI offset minus lag of their recordings, median %.2f ms; of the recordings of all reliable windows, "
+        "median %.2f ms" % (C.reference_record.map(med).median(), rec_med.median()))
+    say("  differing: reproduced lag more than 50 ms from the IBI or fallback offset in %d of %d; within %g ms of the published "
+        "offset in %d" % ((F.ibi_minus_lag_ms.abs() > 50).sum(), len(F), limit, (F.d.abs() <= limit).sum()))
+
+
 def main(dataset_dir, out_txt, only):
     buf = io.StringIO()
 
@@ -1005,12 +1471,17 @@ def main(dataset_dir, out_txt, only):
         leads="REFERENCE LEAD",
         fiducial="TIMING POINT",
         steps="STEPS WITHIN A WINDOW",
+        step_times="TIME OF EACH STEP BETWEEN ITS TWO R-PEAKS",
+        step_origin="SEARCH FOR A CUT IN EITHER SIGNAL AT EACH STEP",
         clock_rate="RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS",
         interruptions="CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL",
         window_start="TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW",
         subsample="TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERIOD",
         weights="EFFECT OF WEIGHTING WATCH BEATS BY THEIR TIME IN THE WINDOW",
-        scatter="SCATTER OF THE PAIRED BEATS ABOUT THE FIT")
+        scatter="SCATTER OF THE PAIRED BEATS ABOUT THE FIT",
+        beat_differences="R-PEAK TIME DIFFERENCES AFTER ALIGNMENT, PUBLISHED AND IBI OFFSETS",
+        correlation="OFFSET THAT MAXIMISES THE CORRELATION OF THE WAVEFORMS",
+        reliability_rule="PUBLISHED RELIABILITY RULE (R-peak offset within 4 ms of the correlation lag)")
     for name in only:
         t0 = time.time()
         say(titles[name])
@@ -1028,6 +1499,10 @@ def main(dataset_dir, out_txt, only):
             check_fiducial(dataset_dir, table, say)
         elif name == "steps":
             check_steps(dataset_dir, table, details, say)
+        elif name == "step_times":
+            check_step_times(dataset_dir, table, details, say)
+        elif name == "step_origin":
+            check_step_origin(dataset_dir, table, details, say)
         elif name == "clock_rate":
             check_clock_rate(table, say)
         elif name == "interruptions":
@@ -1040,6 +1515,12 @@ def main(dataset_dir, out_txt, only):
             check_weights(dataset_dir, table, details, say)
         elif name == "scatter":
             check_scatter(table, details, say)
+        elif name == "beat_differences":
+            check_beat_differences(table, details, say)
+        elif name == "correlation":
+            check_correlation(dataset_dir, table, details, say)
+        elif name == "reliability_rule":
+            check_reliability_rule(dataset_dir, table, say)
         print("  (%.0f s)" % (time.time() - t0), flush=True)
         say()
 

@@ -17,7 +17,17 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 ## Findings
 
 - **The published alignment is confirmed.** IBI matching synchronised all 601 windows flagged
-  reliable, each within 6.1 ms of the published offset (mean difference 0.04 ms, SD 0.72 ms).
+  reliable and contradicted none of their published offsets: half within 0.5 ms of the
+  published offset, 95% within 1.2 ms and all within 6.1 ms
+  (mean difference 0.04 ms, SD 0.72 ms). Nearly all of the published offsets lie on a 2 ms grid
+  (626 of 647), which accounts for most of the difference: with the IBI offsets rounded to the
+  same grid, 78% of paired beats are aligned to within 1 ms, against 77% with the published
+  offsets (90% without rounding). This is a difference in the resolution of the offsets (their
+  precision), not in their accuracy.
+- **Waveform correlation and R-peak timing give slightly different offsets.** The offset that
+  maximises the correlation of the watch signal with lead I lies -2.9 to +0.5 ms from the offset
+  given by the R-peaks, depending on the recording, and is nearly constant within a recording
+  (SD 0.17 ms) and within a participant.
 - **IBI matching synchronises more windows.** It synchronised 642 of the 647 windows, 41 more
   than the 601 flagged reliable. A gap-tolerant fallback located the other five.
 - **Six signal-derived published offsets differ** from the offset found here by one or more beat
@@ -26,9 +36,12 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
   steps below are corrected (-9.1 ± 2.1 ppm before). The window-by-window rates have one mode,
   with a median of -5.1 ppm.
 - **Twelve windows show a step of 2 to 10 ms in the offset partway through the window.** Eleven
-  of the steps are consistent with a few samples lost from the 12-lead recording or a few extra
-  samples in the watch stream. Such steps were found about once per 20 minutes of signal in
-  which the test could place one. All twelve windows are flagged reliable in the published
+  of the steps are jumps in the timing offset between the two recordings, of undetermined origin:
+  no cut was found in the 12-lead signal at any of them, and the watch signal could not be
+  tested. Such steps were found about once per 20 minutes of signal in which the test could
+  place one. The two beats between which each step occurs are known, but the time of the step
+  between them could be narrowed for only four of the eleven (95% interval of 102 ms for the
+  10 ms step, 297 to 500 ms for three others). All twelve windows are flagged reliable in the published
   table, and none of the 41 windows flagged unreliable that could be tested has a step.
 - **A second stage gives those eleven windows two offsets,** one for each side of the step. The
   scatter of paired beats then falls from a median of 1.04 ms to 0.39 ms, in line with windows
@@ -56,17 +69,20 @@ Critical Care Medicine, The Hospital for Sick Children, Toronto.
 | `code/report_numbers.py` | Prints every number quoted in the report's Results |
 | `code/checks.py` | Controls and robustness checks on the real data |
 | `code/control_synthetic.py` | Control on simulated data with known offsets (needs no dataset) |
-| `code/make_figures.py` | Draws the five figures of the report |
-| `code/traceability.py` | Maps each result in the report to its script and to the heading it is printed under; checks the map and writes the report's appendix (needs no dataset) |
+| `code/step_location.py` | Narrows the time of a step between its two R-peaks, and searches each signal for a cut |
+| `code/make_figures.py` | Draws the seven figures of the report |
+| `code/traceability.py` | Maps each result in the report to its script and to the heading it is printed under; checks the map and writes the table of the supplementary material (needs no dataset) |
 | `results/ibi_vs_published_alignment.csv` | One row per watch window (647 rows) |
 | `results/*.txt` | Output of `report_numbers.py`, `checks.py` and `control_synthetic.py` |
+| `results/step_times.csv` | One row per step in the timing offset (11 rows): the two R-peaks around it, and the 68% and 95% intervals for its time. Written by `checks.py` |
 | `results/traceability.csv` | One row per result in the report: where it is in the report, the script, and the heading or file in the output |
-| `report/` | The report: LaTeX source (`report.tex`), BibTeX references (`references.bib`), PDF and the five figures (`figures/`) |
+| `report/` | The report: LaTeX source (`report.tex`), BibTeX references (`references.bib`), PDF and the seven figures (`figures/`). The supplementary material (`supplement.tex`, `supplement.pdf`) lists the script that produces each result |
 
 Every number, check and control quoted in the report is printed into `results/` by
 `report_numbers.py`, `checks.py` or `control_synthetic.py`. `checks.py` also verifies the dataset's
-files against its published SHA-256 checksums. Appendix A of the report, and
-`results/traceability.csv`, list the script and the output heading for each result.
+files against its published SHA-256 checksums. The supplementary material
+(`report/supplement.pdf`) and `results/traceability.csv` list the script and the output heading
+for each result.
 
 ## Running it
 
@@ -81,10 +97,10 @@ pip install -r requirements.txt
 
 python code/run_alignment.py     /path/to/dataset    # results table, about 1 minute
 python code/report_numbers.py    /path/to/dataset    # numbers in the report, about 1 minute
-python code/make_figures.py      /path/to/dataset    # figures, about 1 minute
-python code/checks.py            /path/to/dataset    # controls and checks, about 9 minutes
+python code/checks.py            /path/to/dataset    # controls and checks, about 18 minutes
+python code/make_figures.py      /path/to/dataset    # figures, about 1 minute (Figure 6 reads results/step_times.csv, which checks.py writes)
 python code/control_synthetic.py                     # simulated-data control, about 2 minutes
-python code/traceability.py                          # checks the map of results to scripts, writes the appendix table
+python code/traceability.py                          # checks the map of results to scripts, writes the supplement's table
 ```
 
 `run_alignment.py` should print 642 windows as `ibi_matching` and 5 as `neighbour_refined`.
@@ -97,15 +113,17 @@ To rebuild the report:
 ```
 cd report
 pdflatex report && bibtex report && pdflatex report && pdflatex report
+pdflatex supplement && pdflatex supplement
 ```
 
-`report.tex` reads the appendix table from `report/appendix_scripts.tex`, which
+Build the report first: `supplement.tex` takes the section, table and figure numbers from the
+report's `report.aux`. It reads its table from `report/supplement_table.tex`, which
 `code/traceability.py` writes. Run that script first if a script's output headings or the
 report's labels have changed.
 
 ## Checks and controls
 
-`code/checks.py` runs thirteen checks on the real data and prints each under its own heading in
+`code/checks.py` runs eighteen checks on the real data and prints each under its own heading in
 `results/checks.txt`. One check, or several, can be run alone:
 
 ```
@@ -121,17 +139,22 @@ python code/checks.py /path/to/dataset results/checks_part.txt --only steps,scat
 | `leads` | The analysis repeated with 12-lead beats from lead II and V5 in place of lead I |
 | `fiducial` | The downward QRS deflection timed in place of the R-peak, in recordings where it is the larger deflection in lead I |
 | `steps` | The step test of the second stage; the size, time and origin of each step; step sizes against whole numbers of samples; the second-stage offsets and the part compared with the published offset; how often steps occur; the distribution of the drift rate across windows |
+| `step_times` | When each step occurs between its two R-peaks: a 68% and a 95% interval from the timing of the S wave, T wave, P wave and Q wave of the watch signal against lead I, calibrated within the window; the same with a combination of eight leads. Also writes `results/step_times.csv` |
+| `step_origin` | A search for a cut in the 12-lead signal and in the watch signal at each step, with the share of cuts made at known times that the search finds |
 | `clock_rate` | Rate of the 12-lead recording against the watch's clock stamps across the windows of a recording |
 | `interruptions` | Changes of several seconds in the clock gap between windows; transients and flat segments in the 12-lead signal |
 | `window_start` | Timing error of a watch beat against its time in the window; the same processing on isolated 30 s segments of the 12-lead signal; correction of the mean error; the variance model behind the weights |
 | `subsample` | Timing error of a beat against the position of its R-peak within the sample period, for both signals |
 | `weights` | The whole alignment repeated with equal weights for all watch beats; the first round of the weight fit |
 | `scatter` | Scatter of the paired beats about the fit, by group of windows, and with whole-sample watch times |
+| `beat_differences` | R-peak time differences that remain after alignment with the published offsets and with the IBI offsets (one offset per window, the same from the other half of the beats, as reported, and rounded to 2 ms), and the 2 ms grid on which nearly all of the published offsets lie |
+| `correlation` | The offset that maximises the correlation of the watch signal with lead I, against the offset given by the R-peaks, by recording and by participant |
+| `reliability_rule` | The published rule that the R-peak offset must lie within 4 ms of the unrefined correlation lag, with that lag reproduced: the reliable windows at the limit, by recording, and the windows flagged unreliable whose published offset is confirmed |
 
-`code/control_synthetic.py` is the fourteenth test: simulated windows with known offsets, which
+`code/control_synthetic.py` is the nineteenth test: simulated windows with known offsets, which
 needs no dataset. `code/report_numbers.py` prints the numbers of the report's Results, including
 the detections rejected by the peak rule and the alternatives for the windows with a step.
-`results/traceability.csv` and Appendix A of the report give, for each result in the report, the
+`results/traceability.csv` and the supplementary material give, for each result in the report, the
 script and the heading it is printed under.
 
 ## Method in brief
@@ -174,7 +197,8 @@ script and the heading it is printed under.
 7. Second stage. Every IBI-synchronised window is tested for a step in the offset partway
    through it: its per-beat offsets are fitted with a line and with a line that has one
    step, and the step model must beat the line by more than it does in 99.9% of simulated
-   step-free windows. A window with a step in the sequence of samples (`step_kind` `timeline`)
+   step-free windows. A window with a jump in the timing offset between the two recordings
+   (`step_kind` `timeline`)
    gets two offsets:
    `ibi_offset_s` is the offset of the part after the step, which holds at the window close,
    and `ibi_offset_before_step_s` is the offset of the part before it. The single offset of
@@ -207,8 +231,8 @@ script and the heading it is printed under.
 | `neighbour_score` | For windows with no IBI solution: watch beats within 5 ms of a 12-lead beat at the best constant offset in the search band |
 | `neighbour_next_best` | The same count at the next-best alignment in the search band |
 | `neighbour_best_decoy` | The highest such count in any decoy band elsewhere in the recording |
-| `step_kind` | Second stage, filled only for windows with a step: `timeline` for a step in the sequence of samples between the devices (the output files call this the sample timeline), `watch_waveform` for a step that comes with a change in the watch waveform |
-| `step_time_s` | Time of the step in the window (s) |
+| `step_kind` | Second stage, filled only for windows with a step: `timeline` for a jump in the timing offset between the two recordings (the output files call this a step in the sample timeline; the label does not imply that samples are missing), `watch_waveform` for a step that comes with a change in the watch waveform |
+| `step_time_s` | Midpoint of the two R-peaks between which the offset changes, in the window (s). The step lies somewhere between those R-peaks; `results/step_times.csv` gives intervals |
 | `step_ms`, `step_se_ms` | Size of the step (12-lead time minus watch time, after the step minus before it) and its standard error |
 | `ibi_offset_before_step_s` | For a `timeline` step: offset of the part of the window before the step, defined as `ibi_offset_s` is. `ibi_offset_s` is then the offset of the part after the step, and the two differ by `step_ms` |
 | `first_stage_offset_s` | For a `timeline` step: the single offset that the first stage gave the window |

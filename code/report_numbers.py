@@ -26,7 +26,7 @@ from run_alignment import (CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, WINDOW_S, ali
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "results", "report_numbers.txt")
-OVERLAY_WINDOW = "P11_watch_05_post_exercise"      # the window drawn in Figure 3
+OVERLAY_WINDOW = "P11_watch_05_post_exercise"      # the window drawn in Figure 4
 OVERLAY_SPAN = (8.0, 14.0)                         # seconds of the window that are drawn
 
 
@@ -179,6 +179,8 @@ def main(dataset_dir, out_txt):
         % (len(d), reliable.sum(), d.mean(), d.median(), d.std(), d.abs().max()))
     for k in (1, 2, 4, 6, 7):
         say("  within %d ms: %d (%.1f%%)" % (k, (d.abs() <= k).sum(), 100 * (d.abs() <= k).mean()))
+    say("  absolute difference: median %.2f ms; 90%% of windows within %.2f ms, 95%% within %.2f ms, 99%% within %.2f ms"
+        % tuple(np.percentile(d.abs(), [50, 90, 95, 99])))
     stepped = table.first_stage_offset_s.notna()
     S = table[stepped & reliable & ibi]
     say("  second stage: %d of these windows have a step in the sample timeline and two offsets. The published offset is "
@@ -309,7 +311,7 @@ def main(dataset_dir, out_txt):
     for _, r in S[S.step.abs() > 2].iterrows():
         say("  step of %+.2f s arriving at %s" % (r.step, r.watch_record))
 
-    say("\nFIGURE 3 (%s, %g to %g s of the window)" % (OVERLAY_WINDOW, *OVERLAY_SPAN))
+    say("\nFIGURE 4 (%s, %g to %g s of the window)" % (OVERLAY_WINDOW, *OVERLAY_SPAN))
     n_beats, dist = overlay_distances(table, details)
     say("  %d watch beats; median distance to the nearest 12-lead beat: %.1f ms at the published offset, %.1f ms at the IBI offset"
         % (n_beats, dist["published"], dist["ibi"]))

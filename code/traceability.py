@@ -6,13 +6,14 @@ The map is the list ``MAP`` below. This script checks it against the repository 
 out in two forms:
 
     results/traceability.csv         one row per result, for use by other programs
-    report/appendix_scripts.tex      the table of the report's appendix (read by report.tex)
+    report/supplement_table.tex      the table of the supplementary material (read by
+                                     report/supplement.tex)
 
 The checks are that every script and output file named in the map exists, that every heading
 named in the map is the start of a line in its output file, that every heading in the output
 files is named in the map at least once, and that every paragraph, section, table and figure
 named in the map exists in report.tex. The script stops with an error if any check fails, so
-a change to a script's headings or to the report's labels cannot leave the appendix out of date.
+a change to a script's headings or to the report's labels cannot leave the supplement out of date.
 
 Usage
 -----
@@ -30,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, ".."))
 REPORT = os.path.join(REPO, "report", "report.tex")
 OUT_CSV = os.path.join(REPO, "results", "traceability.csv")
-OUT_TEX = os.path.join(REPO, "report", "appendix_scripts.tex")
+OUT_TEX = os.path.join(REPO, "report", "supplement_table.tex")
 
 # The file that each script writes (paths from the top of the repository).
 OUTPUT_OF = {
@@ -51,12 +52,17 @@ CHECK_HEADING = {
     "leads": "REFERENCE LEAD",
     "fiducial": "TIMING POINT",
     "steps": "STEPS WITHIN A WINDOW",
+    "step_times": "TIME OF EACH STEP BETWEEN ITS TWO R-PEAKS",
+    "step_origin": "SEARCH FOR A CUT IN EITHER SIGNAL AT EACH STEP",
     "clock_rate": "RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS",
     "interruptions": "CHANGES OF SEVERAL SECONDS AND INTERRUPTIONS OF THE 12-LEAD SIGNAL",
     "window_start": "TIMING ERROR OF A WATCH BEAT AGAINST ITS TIME IN THE WINDOW",
     "subsample": "TIMING ERROR OF A BEAT AGAINST THE POSITION OF ITS R-PEAK WITHIN THE SAMPLE PERIOD",
     "weights": "EFFECT OF WEIGHTING WATCH BEATS BY THEIR TIME IN THE WINDOW",
     "scatter": "SCATTER OF THE PAIRED BEATS ABOUT THE FIT",
+    "beat_differences": "R-PEAK TIME DIFFERENCES AFTER ALIGNMENT, PUBLISHED AND IBI OFFSETS",
+    "correlation": "OFFSET THAT MAXIMISES THE CORRELATION OF THE WAVEFORMS",
+    "reliability_rule": "PUBLISHED RELIABILITY RULE",
 }
 
 
@@ -117,6 +123,11 @@ MAP = [
     numbers(["sec:agreement"], "Difference between the two device clocks, by recording", "CLOCK GAP"),
     figure(["fig:summary"], "Agreement with the published offsets, mean offset by time in the window, and "
            "clock gap", "fig2_summary.png"),
+    check(["methods:R-peak time differences after alignment", "sec:agreement"], "R-peak time differences that remain "
+          "after alignment with the published offsets and with the IBI offsets; the grid on which the published "
+          "offsets are stored", "beat_differences"),
+    figure(["fig:beatdiff"], "R-peak time differences after alignment with the published offsets and with the IBI "
+           "offsets", "fig3_beat_differences.png"),
     numbers(["sec:ibi", "tab:status"], "Windows synchronised by each route, and the IBI run lengths used",
             "WINDOWS"),
     numbers(["sec:ibi", "tab:status", "tab:signal", "tab:clock"], "Windows flagged as unreliable: confirmed, "
@@ -125,9 +136,9 @@ MAP = [
     numbers(["sec:signal"], "Signal-derived published offsets that differ, in beat intervals",
             "SIGNAL-DERIVED PUBLISHED OFFSETS THAT DIFFER, IN BEAT INTERVALS"),
     numbers(["fig:overlay"], "Distance of the watch beats from the nearest 12-lead beat at each offset, in "
-            "the span drawn", "FIGURE 3"),
+            "the span drawn", "FIGURE 4"),
     figure(["fig:overlay"], "Watch signal and lead I overlaid at the published offset and at the IBI offset",
-           "fig3_overlay.png"),
+           "fig4_overlay.png"),
     numbers(["sec:fallback", "tab:fallback"], "Windows located by the fallback: offsets and paired counts",
             "WINDOWS WITHOUT AN IBI SOLUTION"),
     check(["sec:fallback"], "Label given by the watch to the windows located by the fallback", "dataset"),
@@ -137,7 +148,14 @@ MAP = [
     check(["sec:steps", "tab:steps", "tab:stage2"], "Step test; size, time and origin of each step; sizes "
           "against whole numbers of samples; second-stage offsets and the part compared with the published "
           "offset; frequency of steps", "steps"),
-    figure(["fig:steps"], "Per-beat offsets of the windows where a step fits best", "fig4_steps.png"),
+    figure(["fig:steps"], "Per-beat offsets of the windows where a step fits best", "fig5_steps.png"),
+    check(["methods:Search for a cut at a step", "sec:steps"], "Jump statistic of the 12-lead signal and of the watch signal "
+          "between the two beats of each step, and the share of cuts made at known times that the search finds", "step_origin"),
+    check(["methods:Time of a step", "sec:steps", "tab:steptimes"], "Interval for the time of each step between its two "
+          "R-peaks, with lead I and with a combination of eight leads; number of calibration steps (also written to "
+          "results/step_times.csv)", "step_times"),
+    figure(["fig:steptimes"], "Intervals for the time of each step, on the watch signal between its two R-peaks",
+           "fig6_step_times.png"),
     check(["sec:steps"], "Changes of several seconds in the clock gap, and transients and flat segments in "
           "the 12-lead signal", "interruptions"),
     check(["sec:drift"], "Distribution of the drift rate within a window, its standard error, and the "
@@ -145,12 +163,18 @@ MAP = [
     check(["sec:drift"], "Rate of the 12-lead recording against the watch clock, from the clock gap across "
           "the windows of a recording", "clock_rate"),
     figure(["fig:drift"], "Drift rate of each window, and each rate against its standard error",
-           "fig5_drift.png"),
+           "fig7_drift.png"),
     check(["sec:start", "tab:start"], "Residual of a beat by its time in the window; isolated 30 s segments "
           "of the 12-lead signal; correction of the mean error", "window_start"),
     check(["sec:start"], "Effect of the weights on the offsets, the drift rate and the step test", "weights"),
     check(["sec:scatter", "tab:scatter"], "Scatter of the paired beats by group of windows, and with "
           "whole-sample watch times", "scatter"),
+    check(["methods:Correlation of the waveforms", "sec:correlation"], "Offset that maximises the correlation of the "
+          "watch signal with lead I, against the offset given by the R-peaks, by recording and by participant",
+          "correlation"),
+    check(["methods:Correlation of the waveforms", "sec:correlation"], "The published rule that the R-peak offset must "
+          "lie within 4 ms of the unrefined correlation lag, with that lag reproduced: reliable windows at the limit, "
+          "and the windows flagged unreliable whose offset is confirmed", "reliability_rule"),
 ]
 
 
@@ -221,7 +245,7 @@ def write_tex(rows, path):
     lines = ["% Written by code/traceability.py. Do not edit: change the map in that script and run it again.",
              "\\begin{longtable}{@{}>{\\raggedright\\arraybackslash}p{3.0cm}>{\\raggedright\\arraybackslash}p{5.0cm}"
              ">{\\raggedright\\arraybackslash}p{3.1cm}>{\\raggedright\\arraybackslash}p{3.9cm}@{}}",
-             "  \\caption{The script that produces each result in this report, and the heading under which the "
+             "  \\caption{The script that produces each result in the report, and the heading under which the "
              "result is printed in the output of that script (for \\file{make_figures.py} and "
              "\\file{run_alignment.py}, the file that is written).}",
              "  \\label{tab:scripts} \\\\",
@@ -238,7 +262,8 @@ def write_tex(rows, path):
     for r in rows:
         script = tt(r["script"]) + (" (%s)" % tt(r["check"]) if r["check"] else "")
         heading = tt(r["heading"]) if "." in r["heading"] else r["heading"]
-        lines.append("  %s & %s & %s & %s \\\\\\addlinespace[3pt]" % (where_tex(r["where"]), r["result"], script, heading))
+        result = r["result"].replace("_", "\\_\\allowbreak ")
+        lines.append("  %s & %s & %s & %s \\\\\\addlinespace[3pt]" % (where_tex(r["where"]), result, script, heading))
     lines.append("\\end{longtable}")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

@@ -1,0 +1,57 @@
+\documentclass[11pt,a4paper]{article}
+
+% Supplementary material for report.tex. Build report.tex first: the section, table and figure
+% numbers used here are read from report.aux.
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[hyphens]{url}
+\usepackage{xr-hyper}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,filecolor=black,urlcolor=blue]{hyperref}
+
+\externaldocument{report}
+
+\emergencystretch=3em
+\newcommand{\file}[1]{\nolinkurl{#1}}
+\renewcommand{\thetable}{S\arabic{table}}
+
+\title{Supplementary material\\[0.4em]
+  \large Independent validation of the smartwatch and 12-lead ECG alignment\\ by inter-beat-interval matching}
+\author{Andrew J. Goodwin$^{1,2}$\\[0.8em]
+  {\small $^{1}$School of Biomedical Engineering, University of Sydney, Sydney, New South Wales, Australia}\\
+  {\small $^{2}$Department of Critical Care Medicine, The Hospital for Sick Children, Toronto, Ontario, Canada}}
+\date{20 December 2026}
+
+\begin{document}
+\maketitle
+
+\section*{Scripts that produce each result}
+
+Every number, table and figure in the Methods and Results of the report is produced by a script
+in the repository (\url{https://github.com/meshlab/smartwatch-12lead-ibi-alignment}).
+Table~\ref{tab:scripts} lists, for each result, the script and the heading under which the result
+is printed in the output of that script. The section, table and figure numbers in the first
+column are those of the report. The scripts write their output to
+\file{results/report_numbers.txt}, \file{results/checks.txt} and
+\file{results/control_synthetic.txt}. For \file{checks.py}, the name in parentheses selects a
+single check (\texttt{python checks.py <dataset> <output> -{}-only <name>}). Results that are
+repeated in the abstract, the Discussion and the Conclusion of the report are not listed a second
+time. The parameters of the method, e.g., the tolerances and the acceptance thresholds, are
+constants in \file{code/sync_pipeline.py} and \file{code/run_alignment.py}. The table is itself
+written by \file{code/traceability.py}, which stops with an error if a heading or a label that it
+names no longer exists, and a machine-readable copy is provided in
+\file{results/traceability.csv}.
+
+{\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{supplement_table}
+}
+
+\end{document}

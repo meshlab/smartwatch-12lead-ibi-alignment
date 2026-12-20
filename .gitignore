@@ -26,3 +26,6 @@ Thumbs.db
 
 # Private working files, never committed
 /private/
+
+# Files set aside for deletion, never committed
+/_to_delete/

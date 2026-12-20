@@ -108,6 +108,63 @@ STEPS WITHIN A WINDOW
   windows within two standard errors of that mean: 568 of 642; SD of (rate - mean) / standard error in the 623 windows: 1.17
   precision-weighted mean by participant (32 participants): -14.9 to 2.5 ppm, median -4.6, SD 4.0
 
+TIME OF EACH STEP BETWEEN ITS TWO R-PEAKS
+  steps in the timing offset: 11. Each lies between two R-peaks; the intervals below narrow that with the S wave, T wave, P wave and Q wave of the watch signal timed against lead I
+  f = share of the segment that has shifted, with its standard error; z = standard errors at which 95% of the steps made at known times in the same window are accepted; times in s in the watch window
+  window                        step R before  R after  RR ms | 95% from       to     ms | 68% from       to     ms |   z95 trials  fits  f of S, T, P, Q
+  P31_watch_08_post_exercise   -10.1   10.442   11.111    670 |   10.977   11.078    102 |   10.992   11.070     78 |  3.90    640   yes  S -0.14 +- 0.12  T -0.55 +- 0.38  P -0.39 +- 0.29  Q +1.16 +- 0.21
+  P18_watch_05_post_exercise    -6.2    7.528    8.253    725 |    7.727    8.227    500 |    7.789    8.133    344 |  3.13    600   yes  S +0.31 +- 0.83  T +0.00 +- 0.23  P +2.19 +- 0.96  Q +0.89 +- 0.21
+  P09_watch_09_post_exercise    -4.3   11.494   12.165    670 |   11.672   12.141    469 |   11.773   12.031    258 |  3.76    640   yes  S -0.04 +- 0.12  T -0.08 +- 0.26  P +1.40 +- 0.49  Q +1.21 +- 0.28
+  P21_watch_08_pre_exercise     -4.1   14.428   15.265    837 |   14.430   14.727    297 |   14.469   14.719    250 |  3.73    440   yes  S -0.18 +- 0.36  T +0.77 +- 0.17  P +0.93 +- 0.60  Q +0.87 +- 0.18
+  P06_watch_02_post_exercise    -4.1   22.760   23.359    599 |   22.760   23.359    599 |   22.760   23.359    599 |  3.64    720   yes  S -0.33 +- 0.97  T +0.06 +- 2.86  P -23.34 +- 3.13  Q +0.55 +- 0.74
+  P01_watch_10_pre_exercise     -4.1   19.432   20.422    990 |   19.432   20.422    990 |   19.432   20.398    966 |  3.16    360   yes  S +0.50 +- 1.38  T -1.78 +- 2.15  P -  Q +1.39 +- 0.63
+  P28_watch_03_pre_exercise     -4.1   12.749   13.366    617 |   12.750   13.366    616 |   12.750   13.336    586 |  3.42    580   yes  S +0.11 +- 0.54  T -0.33 +- 1.01  P +1.75 +- 1.77  Q +0.77 +- 0.28
+  P14_watch_10_post_exercise    -3.6   14.596   15.302    706 |   14.596   15.302    706 |   14.596   15.302    706 |  4.35    500    no  S +2.43 +- 0.72  T +0.81 +- 0.56  P -2.01 +- 0.82  Q +0.42 +- 0.36
+  P26_watch_05_pre_exercise     -2.0    9.731   10.648    916 |    9.731   10.648    916 |    9.731   10.648    916 |  3.67    440    no  S +2.22 +- 0.87  T -9.92 +- 4.42  P -0.34 +- 2.81  Q +0.38 +- 0.71
+  P31_watch_09_pre_exercise     -1.8    4.372    4.970    598 |    4.375    4.969    594 |    4.375    4.953    578 |  3.49    600   yes  S +0.17 +- 0.82  T +1.81 +- 1.48  P +0.19 +- 3.08  Q +1.62 +- 0.82
+  P04_watch_07_post_exercise    -1.8   24.887   25.594    707 |   24.891   25.594    703 |   24.938   25.570    633 |  3.81    600   yes  S -0.30 +- 0.51  T -0.71 +- 1.46  P -0.54 +- 1.58  Q +1.60 +- 0.59
+  95% interval: narrower than 200 ms in 1 of 11 steps, narrower than 90% of the beat interval in 4; 68% interval: narrower than half the beat interval in 4
+  steps whose segments accept no time between the two R-peaks at the 68% level (the whole beat interval is given): 2 (P14_watch_10_post_exercise, P26_watch_05_pre_exercise)
+  width of the 95% interval in the steps that are narrowed: P31_watch_08_post_exercise 102 ms (68%: 78 ms); P18_watch_05_post_exercise 500 ms (68%: 344 ms); P09_watch_09_post_exercise 469 ms (68%: 258 ms); P21_watch_08_pre_exercise 297 ms (68%: 250 ms)
+  the other steps are known to within their beat interval: 598 to 990 ms
+  widths of the calibration steps' 95% intervals in the same windows, median: 438 to 930 ms
+  with the watch matched to a combination of eight leads (correlation with the watch 0.41 to 0.98, against 0.37 to 0.97 for lead I):
+    P31_watch_08_post_exercise  95%:   94 ms (lead I  102 ms)   68%:   78 ms (lead I   78 ms)
+    P18_watch_05_post_exercise  95%:  500 ms (lead I  500 ms)   68%:  352 ms (lead I  344 ms)
+    P09_watch_09_post_exercise  95%:  430 ms (lead I  469 ms)   68%:  305 ms (lead I  258 ms)
+    P21_watch_08_pre_exercise   95%:  781 ms (lead I  297 ms)   68%:  250 ms (lead I  250 ms)
+    P14_watch_10_post_exercise  95%:  706 ms (lead I  706 ms)   68%:   28 ms (lead I  706 ms)
+  written: results/step_times.csv
+
+SEARCH FOR A CUT IN EITHER SIGNAL AT EACH STEP
+  12-lead signal: largest jump statistic (summed over eight leads) between the two beats of each step, and the share of the recording's other beat intervals with a smaller largest value
+    P31_watch_08_post_exercise   5 samples   jump   14.6    21.7% of 876 intervals smaller
+    P18_watch_05_post_exercise   3 samples   jump   16.4    53.4% of 809 intervals smaller
+    P09_watch_09_post_exercise   2 samples   jump   15.0    23.1% of 878 intervals smaller
+    P21_watch_08_pre_exercise    2 samples   jump   17.7    67.6% of 614 intervals smaller
+    P06_watch_02_post_exercise   2 samples   jump   16.4    37.1% of 869 intervals smaller
+    P01_watch_10_pre_exercise    2 samples   jump   20.5    81.5% of 660 intervals smaller
+    P28_watch_03_pre_exercise    2 samples   jump   15.9    44.4% of 817 intervals smaller
+    P14_watch_10_post_exercise   2 samples   jump   15.0    24.7% of 685 intervals smaller
+    P26_watch_05_pre_exercise    1 samples   jump   17.3    70.0% of 674 intervals smaller
+    P31_watch_09_pre_exercise    1 samples   jump   17.3    57.7% of 783 intervals smaller
+    P04_watch_07_post_exercise   1 samples   jump   16.8    50.2% of 819 intervals smaller
+  steps above the 90th percentile of their recording: 0 of 11 (largest 81.5%)
+  cuts of 1, 2, 3 and 5 samples made at random times in the same recordings (660 of each size): above the recording's 90th percentile 81%, 96%, 99%, 100%; above its 99th percentile 54%, 75%, 85%, 92%
+  watch signal: largest jump statistic between the two beats of each step against the window's other beat intervals, and the share of simulated additions of the same number of samples (at 512 Hz, before a 24 Hz low-pass and the reduction to 128 Hz) whose jump exceeds the window's 90th percentile
+    P31_watch_08_post_exercise   29.3% of 41 intervals smaller   simulated additions found:   2% of 59
+    P18_watch_05_post_exercise   89.7% of 39 intervals smaller   simulated additions found:   4% of 57
+    P09_watch_09_post_exercise   87.8% of 41 intervals smaller   simulated additions found:   2% of 58
+    P21_watch_08_pre_exercise    80.6% of 31 intervals smaller   simulated additions found:   2% of 59
+    P06_watch_02_post_exercise   28.3% of 46 intervals smaller   simulated additions found:   2% of 59
+    P01_watch_10_pre_exercise    67.9% of 28 intervals smaller   simulated additions found:   2% of 58
+    P28_watch_03_pre_exercise    71.8% of 39 intervals smaller   simulated additions found:   2% of 60
+    P14_watch_10_post_exercise   62.9% of 35 intervals smaller   simulated additions found:   3% of 60
+    P26_watch_05_pre_exercise    19.4% of 31 intervals smaller   simulated additions found:   2% of 56
+    P31_watch_09_pre_exercise    79.5% of 39 intervals smaller   simulated additions found:   2% of 59
+    P04_watch_07_post_exercise   51.3% of 39 intervals smaller   simulated additions found:   2% of 60
+  steps above the 90th percentile of their window: 0 of 11 (largest 89.7%); simulated additions found: 2% to 4%
+
 RATE ACROSS WINDOWS, FROM THE CLOCK STAMPS
   recordings left out because the clock gap spans 2 s or more (a clock step): P05_rest_post_exercise, P11_rest_post_exercise
   recordings used: 62 (623 windows); time from first to last window: median 455 s (405 to 511)
@@ -222,4 +279,59 @@ SCATTER OF THE PAIRED BEATS ABOUT THE FIT
   step in the sample timeline, two offsets (line with a step)   11 windows, median 0.39 ms (interquartile range 0.35 to 0.57, range 0.18 to 1.13)
   all without a step, with whole-sample watch times           630 windows, median 2.09 ms (interquartile range 1.97 to 2.24, range 1.46 to 4.72)
   located by the fallback (SD about the accepted fit, beats within 10 ms of it): 5 windows, 1.76 to 3.39 ms
+
+R-PEAK TIME DIFFERENCES AFTER ALIGNMENT, PUBLISHED AND IBI OFFSETS
+  difference = 12-lead R-peak time minus watch R-peak time minus the offset of the window (ms), both times refined with a parabola; a watch beat is paired with the nearest 12-lead beat within 50 ms
+  robust SD = 1.4826 times the median absolute deviation; SD and mean over the beats within 10 ms
+  windows flagged reliable: 601
+  published offset                                           beats 23763, beyond 10 ms  45; within 1 ms 76.6%, within 2 ms 96.4%; interquartile range -0.45 to +0.68 (1.13 ms wide); central 95% -1.59 to +1.86; robust SD 0.84, SD 1.02, mean +0.12
+  one IBI offset per window                                  beats 23763, beyond 10 ms  35; within 1 ms 89.7%, within 2 ms 97.1%; interquartile range -0.29 to +0.30 (0.60 ms wide); central 95% -1.42 to +1.49; robust SD 0.44, SD 0.83, mean +0.01
+  one IBI offset, from the other half of the window's beats  beats 23763, beyond 10 ms  35; within 1 ms 89.1%, within 2 ms 96.9%; interquartile range -0.30 to +0.32 (0.62 ms wide); central 95% -1.44 to +1.56; robust SD 0.46, SD 0.85, mean +0.01
+  IBI as reported (line; two offsets at a step)              beats 23763, beyond 10 ms  33; within 1 ms 91.1%, within 2 ms 97.8%; interquartile range -0.28 to +0.28 (0.57 ms wide); central 95% -1.33 to +1.28; robust SD 0.42, SD 0.75, mean -0.01
+  one IBI offset, rounded to one 12-lead sample (2 ms)       beats 23763, beyond 10 ms  34; within 1 ms 77.7%, within 2 ms 96.3%; interquartile range -0.58 to +0.57 (1.15 ms wide); central 95% -1.73 to +1.78; robust SD 0.85, SD 1.01, mean -0.00
+  the same without the watch beats in the first second of a window:
+    published offset                                         beats 23194, beyond 10 ms  35; within 1 ms 77.0%, within 2 ms 96.7%; interquartile range -0.45 to +0.68 (1.13 ms wide); central 95% -1.53 to +1.85; robust SD 0.84, SD 0.98, mean +0.12
+    one IBI offset per window                                beats 23194, beyond 10 ms  24; within 1 ms 90.2%, within 2 ms 97.4%; interquartile range -0.29 to +0.30 (0.59 ms wide); central 95% -1.33 to +1.47; robust SD 0.44, SD 0.78, mean +0.02
+  per window, root mean square of the differences (ms), median (interquartile range) over 601 windows:
+    published offset                                           0.82 (0.57 to 1.08)
+    one IBI offset per window                                  0.52 (0.38 to 0.76)
+    one IBI offset, from the other half of the window's beats  0.54 (0.39 to 0.79)
+    the published offset gives the smaller value than one IBI offset in 25 of 601 windows, and than the IBI offset from the other half of the beats in 79
+  per window, mean difference: SD 0.62 ms at the published offset (central 95% -0.96 to +1.20); SD 0.08 ms at the IBI offset from the other half of the beats (central 95% -0.13 to +0.15)
+  the 11 windows with a jump in the timing offset (438 paired beats), SD of the differences within 10 ms: published offset 2.30 ms; one IBI offset 2.42 ms; IBI as reported, two offsets 0.67 ms
+  grid of the published offsets (the dataset gives offset_s in whole milliseconds):
+    published offsets that are a whole number of milliseconds: 647 of 647
+    published offsets that are a whole number of 12-lead samples (2 ms): 626 of 647; the others by method: xcorr_rpeak_refined 13, clock_median_latency 8
+    windows flagged reliable, without a step: 589; the IBI offset rounds to the published sample in 516 (87.6%), and to within one sample of it in 587 (99.7%)
+    SD of a value rounded to a grid of 2 ms, from the rounding alone: 0.58 ms
+
+OFFSET THAT MAXIMISES THE CORRELATION OF THE WAVEFORMS
+  lag = offset that maximises the correlation of the watch signal with lead I, minus the offset of the fitted line through the R-peaks (ms); searched within 40 ms; both signals at 0.5 to 40 Hz with a 50 Hz notch; watch at 128 Hz
+  flagged reliable, without a step     windows 589 (no maximum within 40 ms: 0); mean -1.18, median -1.07, SD 1.02; interquartile range -2.02 to -0.27; central 95% -2.95 to +0.40; beyond 2 ms 152, beyond 4 ms 1
+  flagged unreliable, without a step   windows 46 (no maximum within 40 ms: 0); mean -1.79, median -1.70, SD 1.51; interquartile range -2.57 to -0.87; central 95% -5.59 to +0.35; beyond 2 ms 19, beyond 4 ms 4
+  by 12-lead recording (64, windows flagged reliable without a step): median lag -2.92 to +0.46 ms, SD of the medians 1.00 ms; SD of the lag within a recording: median 0.17 ms (range 0.03 to 0.82)
+  by participant (32): median lag -2.77 to +0.25 ms; below -1 ms in 17, below -2 ms in 9
+  median lag before and after exercise, by participant (32): correlation 0.97; after minus before, mean -0.13 ms, SD 0.24 ms
+  correlation at the maximum, windows flagged reliable: median 0.89 (5th to 95th percentile 0.39 to 0.97)
+  correlation at the maximum, windows flagged unreliable: median 0.32 (5th to 95th percentile 0.10 to 0.86)
+  correlation between the lag and the published offset minus the IBI offset, windows flagged reliable without a step: 0.12
+
+PUBLISHED RELIABILITY RULE (R-peak offset within 4 ms of the correlation lag)
+  lag = unrefined cross-correlation lag of the published procedure, reproduced: watch upsampled to 500 Hz, both signals at 0.5 to 40 Hz with a 50 Hz notch, greatest Pearson correlation within 6 s of the published offset, in whole 12-lead samples
+  windows with a signal-derived published offset: 634 (reliable 601, unreliable 33); the other 13 are clock-based
+  windows whose published offset is the unrefined lag itself (align_method xcorr): 3; published offset minus reproduced lag: +0, +0, +0 ms
+  windows flagged reliable: published offset minus reproduced lag (ms): -2: 15, +0: 252, +1: 10, +2: 298, +3: 2, +4: 24; beyond 4 ms: 0
+  windows flagged reliable: IBI offset minus reproduced lag: median +1.09 ms (range -2.38 to +4.97); beyond 4 ms: 2
+  windows flagged reliable whose published offset is exactly 4 ms from the lag: 24
+    recordings whose median IBI offset minus lag is below 0.5 ms:  21 recordings, 204 windows,  0 at the limit (0.0%)
+    recordings whose median IBI offset minus lag is 0.5 to 1.5 ms: 16 recordings, 147 windows,  2 at the limit (1.4%)
+    recordings whose median IBI offset minus lag is 1.5 to 2.5 ms: 21 recordings, 195 windows,  8 at the limit (4.1%)
+    recordings whose median IBI offset minus lag is above 2.5 ms:   6 recordings,  55 windows, 14 at the limit (25.5%)
+  windows flagged unreliable with a signal-derived published offset: 33; published offset within 10 ms of the IBI or fallback offset (confirmed): 27; differing: 6
+  confirmed: published offset minus reproduced lag (ms): +0: 10, +2: 15, +4: 1, +6: 1
+  confirmed: published offset more than 4 ms from the lag: 1 of 27 (P14_watch_01_pre_exercise +6 ms, recording median +2.30 ms); IBI offset more than 4 ms from the lag: 1
+  confirmed: latency (published offset minus clock offset) furthest from the median of its recording: 0.47 s
+  confirmed: correlation at the lag, median 0.49 (range 0.15 to 0.91); windows flagged reliable, median 0.87; recorded after exercise 20 of 27
+  confirmed: median IBI offset minus lag of their recordings, median 1.23 ms; of the recordings of all reliable windows, median 1.04 ms
+  differing: reproduced lag more than 50 ms from the IBI or fallback offset in 6 of 6; within 4 ms of the published offset in 5
 

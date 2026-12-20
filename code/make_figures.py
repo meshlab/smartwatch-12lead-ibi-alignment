@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Draw the five figures of the report.
+"""Draw the seven figures of the report.
 
 Usage
 -----
-    python make_figures.py <dataset_dir> [output_dir]
+    python make_figures.py <dataset_dir> [output_dir] [--only fig6,...]
 
-The default output folder is ../report/figures. Takes about one minute.
+The default output folder is ../report/figures. Takes about one minute. With --only, just the
+named figures (fig1 to fig7) are drawn.
 
     fig1_peak_refinement.png   three watch R-peaks at 128 Hz, with the parabola that refines
                                each peak time, and the 12-lead signal for comparison
     fig2_summary.png           agreement with the published offsets (histogram and cumulative
                                distribution), mean offset by time in the window, and the gap
                                between the two device clocks
-    fig3_overlay.png           watch signal and 12-lead lead I overlaid for one window, at
+    fig3_beat_differences.png  R-peak time differences that remain after alignment with the
+                               published offsets and with the IBI offsets
+    fig4_overlay.png           watch signal and 12-lead lead I overlaid for one window, at
                                the published offset and at the IBI offset
-    fig4_steps.png             per-beat offsets of the six windows where a step fits best
-    fig5_drift.png             distribution of the drift rate within a window, and each
+    fig5_steps.png             per-beat offsets of the six windows where a step fits best
+    fig6_step_times.png        the 68% and 95% intervals for the time of each step, on the
+                               watch signal between its two R-peaks (reads
+                               ../results/step_times.csv, which checks.py writes)
+    fig7_drift.png             distribution of the drift rate within a window, and each
                                window's rate against its standard error
 """
 import os
@@ -29,12 +35,15 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import wfdb
+from matplotlib.patches import Patch
 
+import step_location as sl
 import sync_pipeline as sp
-from checks import drift_distribution, find_steps
+from checks import STEP_TIMES_CSV, beat_differences, drift_distribution, find_steps, offset_steps
 from report_numbers import OVERLAY_SPAN, OVERLAY_WINDOW, binned_offsets, overlay_distances, pooled_drift
-from run_alignment import CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, align_dataset
+from run_alignment import CONV, FS_REF, FS_WATCH, REFERENCE_LEAD, align_dataset, read_signal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUTPUT = os.path.join(HERE, "..", "report", "figures")
@@ -227,8 +236,38 @@ def figure_summary(table, details):
     return fig
 
 
+def figure_beat_differences(table, details, limit=4.0, width=0.1):
+    """Figure 3: R-peak time differences that remain after alignment, in the windows flagged
+    reliable, with the published offsets and with one IBI offset per window."""
+    D = beat_differences(table, details)
+    R = D[D.reliable]
+    edges = np.round(np.arange(-limit, limit + width / 2, width), 6)
+    fig, axs = plt.subplots(1, 2, figsize=(7.2, 3.0), sharey=True, constrained_layout=True)
+    for ax, col, title, letter in zip(axs, ("published", "ibi"), ("Aligned with the published offsets",
+                                                                  "Aligned with the IBI offsets"), "ab"):
+        v = R[col].dropna()
+        ax.hist(v, bins=edges, color=BLUE, linewidth=0)
+        q = np.percentile(v[v.abs() <= 10], [25, 75])
+        ax.text(0.98, 0.96, "%.0f%% within 1 ms\ninterquartile range\n%.2f ms wide" % (100 * (v.abs() <= 1).mean(), q[1] - q[0]),
+                transform=ax.transAxes, ha="right", va="top", fontsize=8, color=DARK, linespacing=1.25)
+        ax.set_title(title)
+        ax.set_xlim(-limit, limit)
+        ax.set_xticks(np.arange(-limit, limit + 0.5, 1))
+        ax.set_xlabel("12-lead minus watch R-peak time (ms)")
+        ax.text(-0.14 if letter == "a" else -0.06, 1.02, letter, transform=ax.transAxes, fontsize=10, fontweight="bold",
+                va="bottom", ha="left")
+    counts, _ = np.histogram(R.ibi_grid.dropna(), bins=edges)
+    axs[0].stairs(counts, edges, color=DARK, linewidth=0.9)
+    at = -1.25
+    axs[0].annotate("IBI offsets\nrounded to 2 ms", xy=(at, counts[np.searchsorted(edges, at) - 1]),
+                    xytext=(-limit + 0.15, 0.62 * counts.max()), fontsize=8, color=DARK, ha="left", va="center",
+                    arrowprops=dict(arrowstyle="-", color=DARK, linewidth=0.6, shrinkA=1, shrinkB=1))
+    axs[0].set_ylabel("Paired beats per %g ms" % width)
+    return fig
+
+
 def figure_overlay(dataset_dir, table, details, window=OVERLAY_WINDOW, span=OVERLAY_SPAN):
-    """Figure 3: one window overlaid on lead I at the published offset and at the IBI offset."""
+    """Figure 4: one window overlaid on lead I at the published offset and at the IBI offset."""
     row = table.set_index("watch_record").loc[window]
     fit = details["fits"][window]
     with warnings.catch_warnings():
@@ -272,7 +311,7 @@ def figure_overlay(dataset_dir, table, details, window=OVERLAY_WINDOW, span=OVER
 
 
 def figure_steps(table, details, n_panels=6, steps=None):
-    """Figure 4: per-beat offsets of the windows where a step fits best."""
+    """Figure 5: per-beat offsets of the windows where a step fits best."""
     M, offsets, _ = steps if steps is not None else find_steps(table, details)
     S = M[M.is_step].sort_values("bic_gain", ascending=False).head(n_panels)
     fig, axs = plt.subplots(2, 3, figsize=(7.2, 4.0), sharex=True, sharey=True, constrained_layout=True)
@@ -298,7 +337,7 @@ def figure_steps(table, details, n_panels=6, steps=None):
 
 
 def figure_drift(table, details, steps=None, core_limit=100.0):
-    """Figure 5: the drift rate within a window, one value per window.
+    """Figure 7: the drift rate within a window, one value per window.
 
     Each rate is the slope of a line through the per-beat offsets of one window, so it uses
     the beats of that window only."""
@@ -343,16 +382,59 @@ def figure_drift(table, details, steps=None, core_limit=100.0):
     return fig
 
 
-def main(dataset_dir, out_dir):
+def figure_step_times(dataset_dir, table, details, csv=STEP_TIMES_CSV):
+    """Figure 6: where each step can lie between its two R-peaks, on the band-passed watch signal."""
+    if not os.path.exists(csv):
+        sys.exit("results/step_times.csv not found: run  python checks.py <dataset_dir> --only step_times  first")
+    T = pd.read_csv(csv).set_index("watch_record")
+    fig, axs = plt.subplots(3, 4, figsize=(7.2, 5.0))
+    for ax, s in zip(axs.ravel(), offset_steps(table, details)):
+        r = s["row"]
+        wf = 1e3 * sl.band(read_signal(dataset_dir, r.participant, r.watch_record), FS_WATCH)
+        ts = (np.arange(len(wf)) + 1) / FS_WATCH
+        x0, x1 = s["t"][s["k"] - 1], s["t"][s["k"]]
+        m = (ts >= x0 - 0.12) & (ts <= x1 + 0.12)
+        row = T.loc[r.watch_record]
+        ax.axvspan(row.lo95_s - x0, row.hi95_s - x0, color="#DCDCDC", lw=0)
+        if (row.hi68_s - row.lo68_s) < 0.98 * (row.hi95_s - row.lo95_s):
+            ax.axvspan(row.lo68_s - x0, row.hi68_s - x0, color="#A9A9A9", lw=0)
+        ax.plot(ts[m] - x0, wf[m], color=BLUE, lw=1.0)
+        name = r.watch_record.split("_")
+        ax.set_title("%s window %s: %.1f ms" % (name[0], name[2], abs(row.step_ms)), fontsize=8)
+        ax.set_yticks([])
+        ax.spines["left"].set_visible(False)
+        ax.margins(x=0.0, y=0.08)
+        ax.set_xticks([0, x1 - x0])
+        ax.set_xticklabels(["0", "%.2f" % (x1 - x0)])
+    last = axs.ravel()[-1]
+    last.axis("off")
+    last.legend(handles=[Patch(color="#DCDCDC", label="95% interval"), Patch(color="#A9A9A9", label="68% interval")],
+                loc="center", title="Time of the step")
+    for ax in list(axs[2, :3]) + [axs[1, 3]]:
+        ax.set_xlabel("Time from the R-peak\nbefore the step (s)")
+    fig.tight_layout()
+    return fig
+
+
+FIGURES = ("fig1_peak_refinement.png", "fig2_summary.png", "fig3_beat_differences.png", "fig4_overlay.png",
+           "fig5_steps.png", "fig6_step_times.png", "fig7_drift.png")
+
+
+def main(dataset_dir, out_dir, only=None):
     apply_style()
     os.makedirs(out_dir, exist_ok=True)
     table, details = align_dataset(dataset_dir)
-    steps = find_steps(table, details)
-    for name, fig in (("fig1_peak_refinement.png", figure_refinement(dataset_dir, table, details)),
-                      ("fig2_summary.png", figure_summary(table, details)),
-                      ("fig3_overlay.png", figure_overlay(dataset_dir, table, details)),
-                      ("fig4_steps.png", figure_steps(table, details, steps=steps)),
-                      ("fig5_drift.png", figure_drift(table, details, steps=steps))):
+    wanted = [f for f in FIGURES if only is None or f.split("_")[0] in only]
+    steps = find_steps(table, details) if any(f.startswith(("fig5", "fig7")) for f in wanted) else None
+    draw = {"fig1": lambda: figure_refinement(dataset_dir, table, details),
+            "fig2": lambda: figure_summary(table, details),
+            "fig3": lambda: figure_beat_differences(table, details),
+            "fig4": lambda: figure_overlay(dataset_dir, table, details),
+            "fig5": lambda: figure_steps(table, details, steps=steps),
+            "fig6": lambda: figure_step_times(dataset_dir, table, details),
+            "fig7": lambda: figure_drift(table, details, steps=steps)}
+    for name in wanted:
+        fig = draw[name.split("_")[0]]()
         path = os.path.join(out_dir, name)
         fig.savefig(path)
         plt.close(fig)
@@ -360,6 +442,12 @@ def main(dataset_dir, out_dir):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    only = None
+    if "--only" in args:
+        i = args.index("--only")
+        only = tuple(args[i + 1].split(","))
+        del args[i:i + 2]
+    if not args:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else DEFAULT_OUTPUT)
+    main(args[0], args[1] if len(args) > 1 else DEFAULT_OUTPUT, only)

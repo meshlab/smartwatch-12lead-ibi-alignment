@@ -10,6 +10,7 @@ AGREEMENT ON WINDOWS FLAGGED RELIABLE (IBI offset minus published offset)
   within 4 ms: 599 (99.7%)
   within 6 ms: 600 (99.8%)
   within 7 ms: 601 (100.0%)
+  absolute difference: median 0.50 ms; 90% of windows within 1.03 ms, 95% within 1.18 ms, 99% within 1.65 ms
   second stage: 11 of these windows have a step in the sample timeline and two offsets. The published offset is compared with the offset of the part that holds more of the paired beats: the part after the step in 8, the part before it in 3 (P01_watch_10_pre_exercise, P04_watch_07_post_exercise, P06_watch_02_post_exercise)
     the part with more paired beats is also the longer part of the window in 11 of 11; paired beats before / after the step: 20 / 10, 35 / 7, 37 / 11, 17 / 27, 17 / 20, 11 / 31, 17 / 17, 12 / 22, 19 / 22, 7 / 35, 16 / 28
     with the offset of the part after the step in those windows instead: mean 0.02 ms, SD 0.75 ms, largest 6.01 ms, within 1 ms 528, within 2 ms 595
@@ -106,7 +107,7 @@ CLOCK GAP (position of the window's first sample minus the offset implied by the
   step of -4.89 s arriving at P05_watch_06_post_exercise
   step of -6.32 s arriving at P11_watch_02_post_exercise
 
-FIGURE 3 (P11_watch_05_post_exercise, 8 to 14 s of the window)
+FIGURE 4 (P11_watch_05_post_exercise, 8 to 14 s of the window)
   10 watch beats; median distance to the nearest 12-lead beat: 236.2 ms at the published offset, 0.7 ms at the IBI offset
 
 ASSUMPTION ABOUT THE ACQUISITION OF SAMPLES (change in every offset, 12-lead time minus watch time)
